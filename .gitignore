@@ -216,7 +216,6 @@ test-migration.sh
 .env.local*
 !env.local.example
 data/
-.arts/
 
 # Go 编译产物
 gpt-load
@@ -225,5 +224,4 @@ gpt-load
 web/dist/
 
 # 开发产物
-.mimocode/
 amp

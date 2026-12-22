@@ -102,6 +102,7 @@ type GroupCreateParams struct {
 	ProxyKeys           string
 	SubGroups           []SubGroupInput
 	BalanceQueryConfig  *BalanceQueryConfigParams
+	RemainsQueryConfig  *RemainsQueryConfigParams
 	KeyNeverExpires     bool
 	DailyRequestLimit   int
 }
@@ -110,6 +111,11 @@ type GroupCreateParams struct {
 type BalanceQueryConfigParams struct {
 	Enabled          bool
 	AggregateBalance bool
+}
+
+// RemainsQueryConfigParams 包含分组的订阅余量查询配置（仅 MiniMax 上游可用）
+type RemainsQueryConfigParams struct {
+	Enabled bool
 }
 
 // GroupUpdateParams 包含分组的可更新字段
@@ -133,6 +139,7 @@ type GroupUpdateParams struct {
 	ProxyKeys           *string
 	SubGroups           *[]SubGroupInput
 	BalanceQueryConfig  *BalanceQueryConfigParams
+	RemainsQueryConfig  *RemainsQueryConfigParams
 	KeyNeverExpires     *bool
 	DailyRequestLimit   *int
 }
@@ -264,6 +271,10 @@ func (s *GroupService) CreateGroup(ctx context.Context, params GroupCreateParams
 	if params.BalanceQueryConfig != nil {
 		group.EnableBalanceQuery = params.BalanceQueryConfig.Enabled
 		group.AggregateBalance = params.BalanceQueryConfig.AggregateBalance
+	}
+
+	if params.RemainsQueryConfig != nil {
+		group.EnableRemainsQuery = params.RemainsQueryConfig.Enabled
 	}
 
 	// 设置密钥失效配置
@@ -509,6 +520,10 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id uint, params GroupUpd
 	if params.BalanceQueryConfig != nil {
 		group.EnableBalanceQuery = params.BalanceQueryConfig.Enabled
 		group.AggregateBalance = params.BalanceQueryConfig.AggregateBalance
+	}
+
+	if params.RemainsQueryConfig != nil {
+		group.EnableRemainsQuery = params.RemainsQueryConfig.Enabled
 	}
 
 	// 更新密钥失效配置

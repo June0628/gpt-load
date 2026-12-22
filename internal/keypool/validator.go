@@ -79,8 +79,8 @@ func (s *KeyValidator) ValidateSingleKey(key *models.APIKey, group *models.Group
 		errorMsg = validationErr.Error()
 	}
 
-	// 如果密钥有效且分组启用了余额查询，则查询并更新余额
-	if isValid && group.ShouldQueryBalance() {
+	// 如果密钥有效且分组启用了余额/余量查询，则查询并更新
+	if isValid && (group.ShouldQueryBalance() || group.ShouldQueryRemains()) {
 		balanceInfo, err := s.balanceService.QueryBalance(ctx, group, key)
 		if err != nil {
 			logrus.WithFields(logrus.Fields{

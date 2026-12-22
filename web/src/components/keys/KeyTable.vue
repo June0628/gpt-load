@@ -4,6 +4,7 @@ import type { APIKey, Group, KeyStatus } from "@/types/models";
 import { appState, triggerSyncOperationRefresh } from "@/utils/app-state";
 import { copy } from "@/utils/clipboard";
 import { getGroupDisplayName, maskKey } from "@/utils/display";
+import { isRemainsQueryEnabled } from "@/utils/upstream";
 import {
   AddCircleOutline,
   AlertCircleOutline,
@@ -66,6 +67,11 @@ const statusOptions = [
   { label: t("keys.invalid"), value: "invalid" },
 ];
 
+// 余额/余量查询开关状态（余量查询需上游为 MiniMax 才会生效）
+const balanceQueryEnabled = computed(() => !!props.selectedGroup?.balance_query_config?.enabled);
+const remainsMode = computed(() => isRemainsQueryEnabled(props.selectedGroup));
+const anyQueryEnabled = computed(() => balanceQueryEnabled.value || remainsMode.value);
+
 // 更多操作下拉菜单选项
 const moreOptions = computed(() => {
   const divider = { type: "divider" as const };
@@ -75,10 +81,11 @@ const moreOptions = computed(() => {
     { label: t("keys.exportInvalidKeys"), key: "copyInvalid" },
   ];
 
-  // 仅当分组开启余额查询时才显示"立即查询"按钮
-  if (props.selectedGroup?.balance_query_config?.enabled) {
+  // 仅当分组开启余额/余量查询时才显示"立即查询"按钮
+  if (anyQueryEnabled.value) {
     options.push(divider);
-    options.push({ label: t("keys.queryBalance"), key: "queryBalance" });
+    const label = remainsMode.value ? t("keys.queryRemains") : t("keys.queryBalance");
+    options.push({ label, key: "queryBalance" });
   }
 
   options.push(
@@ -575,7 +582,10 @@ async function queryBalance() {
 
   try {
     await keysApi.queryGroupBalance(props.selectedGroup.id);
-    window.$message.success(t("keys.balanceQueryStarted"));
+    const startedMsg = remainsMode.value
+      ? t("keys.remainsQueryStarted")
+      : t("keys.balanceQueryStarted");
+    window.$message.success(startedMsg);
   } catch (error) {
     console.error("Failed to query balance:", error);
     window.$message.error(t("keys.balanceQueryFailed"));
@@ -812,7 +822,7 @@ function resetPage() {
                   {{ t("keys.testShort") }}
                 </n-button>
                 <n-button
-                  v-if="props.selectedGroup?.balance_query_config?.enabled"
+                  v-if="anyQueryEnabled"
                   round
                   tertiary
                   size="tiny"
@@ -918,13 +928,14 @@ function resetPage() {
     </template>
   </n-modal>
 
-  <!-- 余额历史弹窗 -->
-  <BalanceHistoryModal
+  <!-- 余额/余量历史弹窗 -->
+  <balance-history-modal
     v-model:show="balanceHistoryShow"
     :group-id="selectedGroup?.id ?? null"
     :group-name="selectedGroup ? getGroupDisplayName(selectedGroup) : ''"
     :key-id="balanceHistoryKeyId"
     :key-display="balanceHistoryKeyDisplay"
+    :remains="remainsMode"
   />
 </template>
 

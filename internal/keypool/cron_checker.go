@@ -300,11 +300,11 @@ func (s *CronChecker) validateGroupKeys(group *models.Group) {
 	)
 }
 
-// submitBalanceQueryJobs 查找启用余额查询的分组并查询余额
+// submitBalanceQueryJobs 查找启用余额/余量查询的分组并查询
 // 使用独立余额查询间隔并加锁防止与手动查询竞态
 func (s *CronChecker) submitBalanceQueryJobs() {
 	s.forEachGroup("balance", true, func(group *models.Group) {
-		if !group.ShouldQueryBalance() {
+		if !group.ShouldQueryBalance() && !group.ShouldQueryRemains() {
 			return
 		}
 		// 定时查询获取锁，避免与手动查询同时发起

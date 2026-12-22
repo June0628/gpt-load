@@ -424,6 +424,26 @@ export default {
     balanceHistoryTitle: "余额历史记录 - {key}",
     balanceHistoryQueriedAt: "查询时间",
     balanceHistoryEmpty: "暂无余额历史记录",
+    // 订阅余量查询相关（MiniMax）
+    remainsInfo: "余量汇总",
+    averageRemains: "平均余量(5小时)",
+    averageUsed: "平均已用(5小时)",
+    intervalRemains: "5小时余量",
+    intervalUsed: "5小时已用",
+    weeklyRemains: "周余量",
+    weeklyUsed: "周已用",
+    noRemainsInfo: "暂无余量信息",
+    remainsQueryConfig: "余量查询配置",
+    remainsQueryConfigTooltip:
+      "配置是否定期查询 MiniMax 订阅 Key 的剩余用量（仅上游为 api.minimaxi.com 的分组可用）",
+    remainsQueryEnabled: "启用余量查询",
+    remainsQueryEnabledTooltip:
+      "启用后，系统会定期调用 MiniMax 订阅余量接口，查询每个 Key 当前周期的剩余用量",
+    remainsQueryEnabledDescription:
+      "启用后系统会在验证密钥时自动查询订阅余量（当前周期已用/剩余百分比）",
+    queryRemains: "立即查询余量",
+    remainsQueryStarted: "余量查询已启动，请稍后刷新查看结果",
+    remainsHistoryTitle: "余量历史记录 - {key}",
     // 密钥失效配置
     keyExpirationConfig: "密钥失效配置",
     keyExpirationConfigTooltip: "配置密钥的失效策略，控制密钥何时变得不可用",

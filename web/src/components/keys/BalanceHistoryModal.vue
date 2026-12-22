@@ -22,6 +22,7 @@ interface Props {
   groupName: string;
   keyId: number | null;
   keyDisplay: string;
+  remains?: boolean; // 是否展示为余量历史（MiniMax 订阅余量）
 }
 
 interface Emits {
@@ -43,45 +44,100 @@ const modalVisible = computed({
   set: (value: boolean) => emit("update:show", value),
 });
 
-const columns = computed(() => [
-  {
-    title: t("keys.balanceHistoryQueriedAt"),
-    key: "queried_at",
-    render: (row: BalanceHistory) => formatDateTime(row.queried_at),
-  },
-  {
-    title: t("keys.totalBalance"),
-    key: "balance_total",
-    render: (row: BalanceHistory) =>
-      row.balance_total
-        ? `${row.balance_total}${row.currency ? " " + row.currency : ""}`
-        : "N/A",
-  },
-  {
-    title: t("keys.totalUsed"),
-    key: "balance_used",
-    render: (row: BalanceHistory) =>
-      row.balance_used && row.balance_used !== "N/A" ? row.balance_used : "N/A",
-  },
-  {
-    title: t("common.status"),
-    key: "status",
-    render: (row: BalanceHistory) =>
-      row.status
-        ? h(
-            NTag,
-            { size: "small", type: "success", bordered: false },
-            () => row.status
-          )
-        : "-",
-  },
-]);
+// 状态标签颜色：正常为绿色，用尽/不可用为红色，其他为默认
+function statusTagType(status: string): "success" | "error" | "default" {
+  if (status === "normal" || status === "available" || status === "unlimited") {
+    return "success";
+  }
+  if (status === "exhausted" || status === "unavailable") {
+    return "error";
+  }
+  return "default";
+}
+
+// 渲染状态标签，没有状态时显示 "-"
+function renderStatus(row: BalanceHistory) {
+  if (!row.status) {
+    return "-";
+  }
+  return h(
+    NTag,
+    { size: "small", type: statusTagType(row.status), bordered: false },
+    () => row.status
+  );
+}
+
+const columns = computed(() => {
+  if (props.remains) {
+    // 余量历史：5 小时窗口 + 周窗口
+    return [
+      {
+        title: t("keys.balanceHistoryQueriedAt"),
+        key: "queried_at",
+        render: (row: BalanceHistory) => formatDateTime(row.queried_at),
+      },
+      {
+        title: t("keys.intervalRemains"),
+        key: "balance_total",
+        render: (row: BalanceHistory) =>
+          row.balance_total && row.balance_total !== "N/A" ? row.balance_total : "N/A",
+      },
+      {
+        title: t("keys.intervalUsed"),
+        key: "balance_used",
+        render: (row: BalanceHistory) =>
+          row.balance_used && row.balance_used !== "N/A" ? row.balance_used : "N/A",
+      },
+      {
+        title: t("keys.weeklyRemains"),
+        key: "balance_weekly_total",
+        render: (row: BalanceHistory) => row.balance_weekly_total || "N/A",
+      },
+      {
+        title: t("keys.weeklyUsed"),
+        key: "balance_weekly_used",
+        render: (row: BalanceHistory) => row.balance_weekly_used || "N/A",
+      },
+      {
+        title: t("common.status"),
+        key: "status",
+        render: renderStatus,
+      },
+    ];
+  }
+
+  // 余额历史
+  return [
+    {
+      title: t("keys.balanceHistoryQueriedAt"),
+      key: "queried_at",
+      render: (row: BalanceHistory) => formatDateTime(row.queried_at),
+    },
+    {
+      title: t("keys.totalBalance"),
+      key: "balance_total",
+      render: (row: BalanceHistory) =>
+        row.balance_total ? `${row.balance_total}${row.currency ? ` ${row.currency}` : ""}` : "N/A",
+    },
+    {
+      title: t("keys.totalUsed"),
+      key: "balance_used",
+      render: (row: BalanceHistory) =>
+        row.balance_used && row.balance_used !== "N/A" ? row.balance_used : "N/A",
+    },
+    {
+      title: t("common.status"),
+      key: "status",
+      render: renderStatus,
+    },
+  ];
+});
 
 const hasData = computed(() => histories.value.length > 0);
 
 watch(
   () => props.show,
-  (visible) => {
+  visible => {
     if (visible && props.groupId && props.keyId) {
       currentPage.value = 1;
       loadHistory();
@@ -126,9 +182,13 @@ function handleClose() {
 }
 
 function formatDateTime(dt: string): string {
-  if (!dt) return "-";
+  if (!dt) {
+    return "-";
+  }
   const d = new Date(dt);
-  if (isNaN(d.getTime())) return dt;
+  if (isNaN(d.getTime())) {
+    return dt;
+  }
   return d.toLocaleString();
 }
 </script>
@@ -137,7 +197,9 @@ function formatDateTime(dt: string): string {
   <n-modal :show="modalVisible" @update:show="handleClose" class="balance-history-modal">
     <n-card
       class="balance-history-card"
-      :title="t('keys.balanceHistoryTitle', { key: keyDisplay })"
+      :title="
+        t(remains ? 'keys.remainsHistoryTitle' : 'keys.balanceHistoryTitle', { key: keyDisplay })
+      "
       :bordered="false"
       size="huge"
       role="dialog"

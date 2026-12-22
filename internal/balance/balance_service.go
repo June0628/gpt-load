@@ -26,6 +26,9 @@ type BalanceService struct{}
 // 包级 httpClient，由 NewBalanceService 设置，供平台处理器使用
 var serviceHTTPClient *http.Client
 
+// minimaxRemainsURL MiniMax 订阅余量查询接口地址（测试时可覆盖）
+var minimaxRemainsURL = "https://api.minimax.cn/backend/account/token_plan/remains_percent"
+
 // NewBalanceService 创建新的余额查询服务
 // 使用自定义 HTTP Client，支持连接池复用和超时设置
 func NewBalanceService() *BalanceService {
@@ -107,6 +110,11 @@ func (s *BalanceService) QueryBalance(ctx context.Context, group *models.Group, 
 			Success:      false,
 			ErrorMessage: "no valid upstream URL found",
 		}, nil
+	}
+
+	// MiniMax 订阅余量查询：分组开启余量查询且上游为 MiniMax 时，走订阅余量接口
+	if selectedHost == "api.minimaxi.com" && group.EnableRemainsQuery {
+		return handleMiniMaxRemainsBalance(ctx, selectedURL, apiKey.KeyValue, group.BalanceQueryPath)
 	}
 
 	// 查找对应的处理器，未匹配到专用处理器时使用默认处理器
@@ -525,6 +533,162 @@ func handleUnsupportedBalance(ctx context.Context, baseURL string, apiKey string
 		Success:      false,
 		ErrorMessage: "当前渠道不支持余额查询",
 	}, nil
+}
+
+// handleMiniMaxRemainsBalance MiniMax 订阅余量查询
+// 当分组上游为 api.minimaxi.com 且开启余量查询时，调用订阅余量接口查询当前周期用量。
+// 注意：查询接口固定为 api.minimax.cn 域名（官方后端接口），与分组上游地址无关。
+func handleMiniMaxRemainsBalance(ctx context.Context, baseURL string, apiKey string, customPath string) (*BalanceInfo, error) {
+	// MiniMax 余量查询 API 返回格式：
+	// {
+	//   "model_remains": [
+	//     {
+	//       "model_name": "general",
+	//       "current_interval_used_percent": "8%",
+	//       "current_interval_total_percent": "100%",
+	//       "current_interval_status": 1,
+	//       "end_time": 1796731215319,
+	//       "remains_time": 1553506,
+	//       "current_weekly_used_percent": "19%",
+	//       "current_weekly_total_percent": "100%",
+	//       "current_weekly_status": 1,
+	//       "weekly_end_time": 1797274352477,
+	//       "weekly_remains_time": 544690664
+	//     }
+	//   ],
+	//   "base_resp": { "status_code": 0, "status_msg": "success" }
+	// }
+	var result struct {
+		ModelRemains []struct {
+			ModelName                   string `json:"model_name"`
+			CurrentIntervalUsedPercent  string `json:"current_interval_used_percent"`
+			CurrentIntervalTotalPercent string `json:"current_interval_total_percent"`
+			CurrentIntervalStatus       int    `json:"current_interval_status"`
+			CurrentWeeklyUsedPercent    string `json:"current_weekly_used_percent"`
+			CurrentWeeklyTotalPercent   string `json:"current_weekly_total_percent"`
+			CurrentWeeklyStatus         int    `json:"current_weekly_status"`
+		} `json:"model_remains"`
+		BaseResp struct {
+			StatusCode int    `json:"status_code"`
+			StatusMsg  string `json:"status_msg"`
+		} `json:"base_resp"`
+	}
+
+	if failure := fetchBalance(ctx, balanceRequest{
+		// 订阅余量查询接口固定在 api.minimax.cn 域名
+		URL:     minimaxRemainsURL,
+		Headers: bearerJSONHeaders(apiKey),
+		StatusMessages: map[int]string{
+			http.StatusUnauthorized: "Key 无效或非订阅 Key (401)",
+			http.StatusForbidden:    "Key 无订阅余量查询权限 (403)",
+		},
+	}, &result); failure != nil {
+		return failure, nil
+	}
+
+	// base_resp 非 0 表示业务失败
+	if result.BaseResp.StatusCode != 0 {
+		errMsg := result.BaseResp.StatusMsg
+		if errMsg == "" {
+			errMsg = fmt.Sprintf("status_code=%d", result.BaseResp.StatusCode)
+		}
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: fmt.Sprintf("余量查询失败：%s", errMsg),
+		}, nil
+	}
+
+	if len(result.ModelRemains) == 0 {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: "未查询到订阅余量信息（该 Key 可能不是订阅 Key）",
+		}, nil
+	}
+
+	// 优先取 "general" 通用模型的余量，没有则取第一条
+	entry := result.ModelRemains[0]
+	for _, m := range result.ModelRemains {
+		if m.ModelName == "general" {
+			entry = m
+			break
+		}
+	}
+
+	// 5 小时窗口：余量 = 总额度 - 已用
+	totalPercent, totalOK := parsePercent(entry.CurrentIntervalTotalPercent)
+	usedPercent, usedOK := parsePercent(entry.CurrentIntervalUsedPercent)
+
+	remainingPercent := 100.0
+	if totalOK && usedOK {
+		remainingPercent = totalPercent - usedPercent
+	} else if totalOK {
+		remainingPercent = totalPercent
+	}
+	if remainingPercent < 0 {
+		remainingPercent = 0
+	}
+
+	balanceUsed := "N/A"
+	if usedOK {
+		balanceUsed = fmt.Sprintf("%g%%", usedPercent)
+	}
+
+	// 周窗口：余量 = 总额度 - 已用
+	weeklyTotalPercent, weeklyTotalOK := parsePercent(entry.CurrentWeeklyTotalPercent)
+	weeklyUsedPercent, weeklyUsedOK := parsePercent(entry.CurrentWeeklyUsedPercent)
+	weeklyBalanceTotal := ""
+	weeklyBalanceUsed := ""
+	if weeklyTotalOK && weeklyUsedOK {
+		weeklyRemaining := weeklyTotalPercent - weeklyUsedPercent
+		if weeklyRemaining < 0 {
+			weeklyRemaining = 0
+		}
+		weeklyBalanceTotal = fmt.Sprintf("%g%%", weeklyRemaining)
+		weeklyBalanceUsed = fmt.Sprintf("%g%%", weeklyUsedPercent)
+	} else if weeklyUsedOK {
+		weeklyBalanceUsed = fmt.Sprintf("%g%%", weeklyUsedPercent)
+	}
+
+	// 状态：5 小时窗口状态（1 正常、2 已用尽、3 无此限制）
+	status := intervalStatusText(entry.CurrentIntervalStatus)
+
+	return &BalanceInfo{
+		Success:            true,
+		BalanceTotal:       fmt.Sprintf("%g%%", remainingPercent),
+		BalanceUsed:        balanceUsed,
+		Status:             status,
+		WeeklyBalanceTotal: weeklyBalanceTotal,
+		WeeklyBalanceUsed:  weeklyBalanceUsed,
+	}, nil
+}
+
+// intervalStatusText 将 MiniMax 窗口状态码转为可读文本
+// 1 正常、2 已用尽、3 无此限制，其他值原样返回
+func intervalStatusText(status int) string {
+	switch status {
+	case 1:
+		return "normal"
+	case 2:
+		return "exhausted"
+	case 3:
+		return "unlimited"
+	default:
+		return fmt.Sprintf("status_%d", status)
+	}
+}
+
+// parsePercent 解析 "8%" 这样的百分比字符串为数字
+func parsePercent(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	s = strings.TrimSuffix(s, "%")
+	if s == "" {
+		return 0, false
+	}
+	var v float64
+	if _, err := fmt.Sscanf(s, "%f", &v); err != nil {
+		return 0, false
+	}
+	return v, true
 }
 
 // handleSparkBalance 讯飞星火余额查询

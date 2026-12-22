@@ -68,6 +68,11 @@ export interface BalanceQueryConfig {
   aggregate_balance: boolean; // 是否汇总所有密钥的余额
 }
 
+// 订阅余量查询配置（仅 MiniMax 上游可用）
+export interface RemainsQueryConfig {
+  enabled: boolean;
+}
+
 // 单个密钥的余额信息
 export interface KeyBalanceInfo {
   key_id: number;
@@ -92,6 +97,9 @@ export interface GroupBalanceInfo {
   currency: string;
   last_updated_at?: string;
   key_details?: KeyBalanceInfo[];
+  // 周窗口平均余量（仅 MiniMax 余量分组）
+  weekly_total?: string;
+  weekly_used?: string;
 }
 
 // 余额查询历史记录
@@ -105,6 +113,9 @@ export interface BalanceHistory {
   balance_used: string;
   currency: string;
   status: string;
+  // 周窗口余量（仅 MiniMax 订阅）
+  balance_weekly_total?: string;
+  balance_weekly_used?: string;
   queried_at: string;
   created_at: string;
 }
@@ -131,6 +142,7 @@ export interface Group {
   sub_groups?: SubGroupInfo[]; // 子分组列表（仅聚合分组）
   sub_group_ids?: number[]; // 子分组 ID 列表
   balance_query_config?: BalanceQueryConfig; // 余额查询配置
+  remains_query_config?: RemainsQueryConfig; // 订阅余量查询配置（仅 MiniMax 上游）
   balance_info?: GroupBalanceInfo; // 余额汇总信息
   key_never_expires?: boolean; // 密钥永不失效
   daily_request_limit?: number; // 每日请求限制（按次计算）

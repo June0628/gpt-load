@@ -61,6 +61,7 @@ type GroupCreateRequest struct {
 	HeaderRules         []models.HeaderRule        `json:"header_rules"`
 	ProxyKeys           string                     `json:"proxy_keys"`
 	BalanceQueryConfig  *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
+	RemainsQueryConfig  *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
 	KeyNeverExpires     bool                       `json:"key_never_expires"`
 	DailyRequestLimit   int                        `json:"daily_request_limit"`
 }
@@ -99,6 +100,12 @@ func (s *Server) CreateGroup(c *gin.Context) {
 		}
 	}
 
+	if req.RemainsQueryConfig != nil {
+		params.RemainsQueryConfig = &services.RemainsQueryConfigParams{
+			Enabled: req.RemainsQueryConfig.Enabled,
+		}
+	}
+
 	group, err := s.GroupService.CreateGroup(c.Request.Context(), params)
 	if s.handleGroupError(c, err) {
 		return
@@ -128,26 +135,32 @@ type BalanceQueryConfigRequest struct {
 	AggregateBalance bool `json:"aggregate_balance"`
 }
 
+// RemainsQueryConfigRequest 定义分组的订阅余量查询配置（仅 MiniMax 上游可用）。
+type RemainsQueryConfigRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
 // GroupUpdateRequest 定义更新分组的请求参数，使用独立结构体避免零值被 GORM Update 忽略。
 type GroupUpdateRequest struct {
-	Name                *string                `json:"name,omitempty"`
-	DisplayName         *string                `json:"display_name,omitempty"`
-	Description         *string                `json:"description,omitempty"`
-	GroupType           *string                `json:"group_type,omitempty"`
-	Upstreams           json.RawMessage        `json:"upstreams"`
-	ChannelType         *string                `json:"channel_type,omitempty"`
-	Sort                *int                   `json:"sort"`
-	TestModel           string                 `json:"test_model"`
-	ValidationEndpoint  *string                `json:"validation_endpoint,omitempty"`
-	ParamOverrides      map[string]any         `json:"param_overrides"`
-	ModelRedirectRules  map[string]string      `json:"model_redirect_rules"`
-	ModelRedirectStrict *bool                  `json:"model_redirect_strict"`
-	Config              map[string]any         `json:"config"`
-	HeaderRules         []models.HeaderRule    `json:"header_rules"`
-	ProxyKeys           *string                `json:"proxy_keys,omitempty"`
+	Name                *string                    `json:"name,omitempty"`
+	DisplayName         *string                    `json:"display_name,omitempty"`
+	Description         *string                    `json:"description,omitempty"`
+	GroupType           *string                    `json:"group_type,omitempty"`
+	Upstreams           json.RawMessage            `json:"upstreams"`
+	ChannelType         *string                    `json:"channel_type,omitempty"`
+	Sort                *int                       `json:"sort"`
+	TestModel           string                     `json:"test_model"`
+	ValidationEndpoint  *string                    `json:"validation_endpoint,omitempty"`
+	ParamOverrides      map[string]any             `json:"param_overrides"`
+	ModelRedirectRules  map[string]string          `json:"model_redirect_rules"`
+	ModelRedirectStrict *bool                      `json:"model_redirect_strict"`
+	Config              map[string]any             `json:"config"`
+	HeaderRules         []models.HeaderRule        `json:"header_rules"`
+	ProxyKeys           *string                    `json:"proxy_keys,omitempty"`
 	BalanceQueryConfig  *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
-	KeyNeverExpires     *bool                  `json:"key_never_expires,omitempty"`
-	DailyRequestLimit   *int                   `json:"daily_request_limit,omitempty"`
+	RemainsQueryConfig  *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
+	KeyNeverExpires     *bool                      `json:"key_never_expires,omitempty"`
+	DailyRequestLimit   *int                       `json:"daily_request_limit,omitempty"`
 }
 
 type GroupReorderItemRequest struct {
@@ -230,6 +243,12 @@ func (s *Server) UpdateGroup(c *gin.Context) {
 		}
 	}
 
+	if req.RemainsQueryConfig != nil {
+		params.RemainsQueryConfig = &services.RemainsQueryConfigParams{
+			Enabled: req.RemainsQueryConfig.Enabled,
+		}
+	}
+
 	// 添加密钥失效配置参数
 	params.KeyNeverExpires = req.KeyNeverExpires
 	params.DailyRequestLimit = req.DailyRequestLimit
@@ -274,6 +293,11 @@ type BalanceQueryConfigResponse struct {
 	AggregateBalance bool `json:"aggregate_balance"`
 }
 
+// RemainsQueryConfigResponse 定义 API 响应中的订阅余量查询配置。
+type RemainsQueryConfigResponse struct {
+	Enabled bool `json:"enabled"`
+}
+
 // GroupBalanceInfoResponse 定义 API 响应中的分组余额信息结构。
 type GroupBalanceInfoResponse struct {
 	TotalKeys     int64  `json:"total_keys"`
@@ -283,6 +307,9 @@ type GroupBalanceInfoResponse struct {
 	TotalUsed     string `json:"total_used"`
 	Currency      string `json:"currency"`
 	LastUpdatedAt string `json:"last_updated_at,omitempty"`
+	// 周窗口平均余量（仅 MiniMax 余量分组）
+	WeeklyTotal string `json:"weekly_total,omitempty"`
+	WeeklyUsed  string `json:"weekly_used,omitempty"`
 }
 
 // GroupResponse 定义分组响应的结构，排除敏感或大型字段。
@@ -305,6 +332,7 @@ type GroupResponse struct {
 	HeaderRules         []models.HeaderRule         `json:"header_rules"`
 	ProxyKeys           string                      `json:"proxy_keys"`
 	BalanceQueryConfig  *BalanceQueryConfigResponse `json:"balance_query_config"`
+	RemainsQueryConfig  *RemainsQueryConfigResponse `json:"remains_query_config"`
 	BalanceInfo         *GroupBalanceInfoResponse   `json:"balance_info,omitempty"`
 	KeyNeverExpires     bool                        `json:"key_never_expires"`
 	DailyRequestLimit   int                         `json:"daily_request_limit"`
@@ -332,14 +360,22 @@ func (s *Server) aggregateGroupBalance(ctx *gin.Context, group *models.Group) *G
 
 	var totalBalance float64
 	var totalUsed float64
+	var weeklyTotal float64
+	var weeklyUsed float64
+	var weeklyTotalCount int64
+	var weeklyUsedCount int64
 	var currency string
 	var successCount int64
 	var failCount int64
 	var lastUpdatedAt string
 
+	// 余量分组存储的是百分比（如 "92%"），解析前需去除 % 号；汇总时展示平均值
+	remainsMode := group.ShouldQueryRemains()
+
 	for _, key := range apiKeys {
 		if key.BalanceTotal != "" && key.BalanceTotal != "N/A" {
-			if balance, err := strconv.ParseFloat(key.BalanceTotal, 64); err == nil {
+			balanceStr := strings.TrimSuffix(key.BalanceTotal, "%")
+			if balance, err := strconv.ParseFloat(balanceStr, 64); err == nil {
 				if balance < 0 {
 					balance = 0
 				}
@@ -352,11 +388,25 @@ func (s *Server) aggregateGroupBalance(ctx *gin.Context, group *models.Group) *G
 			failCount++
 		}
 		if key.BalanceUsed != "" && key.BalanceUsed != "N/A" {
-			if used, err := strconv.ParseFloat(key.BalanceUsed, 64); err == nil {
+			usedStr := strings.TrimSuffix(key.BalanceUsed, "%")
+			if used, err := strconv.ParseFloat(usedStr, 64); err == nil {
 				if used < 0 {
 					used = 0
 				}
 				totalUsed += used
+			}
+		}
+		// 周窗口余量（MiniMax 订阅）
+		if key.BalanceWeeklyTotal != "" {
+			if v, err := strconv.ParseFloat(strings.TrimSuffix(key.BalanceWeeklyTotal, "%"), 64); err == nil {
+				weeklyTotal += v
+				weeklyTotalCount++
+			}
+		}
+		if key.BalanceWeeklyUsed != "" {
+			if v, err := strconv.ParseFloat(strings.TrimSuffix(key.BalanceWeeklyUsed, "%"), 64); err == nil {
+				weeklyUsed += v
+				weeklyUsedCount++
 			}
 		}
 	}
@@ -377,6 +427,33 @@ func (s *Server) aggregateGroupBalance(ctx *gin.Context, group *models.Group) *G
 				// 根据上游 host 推断币种，国内平台返回 CNY
 				currency = s.inferCurrencyFromGroup(group)
 			}
+		}
+	}
+
+	// 余量分组：展示所有已查询密钥的平均余量/平均已用百分比（5 小时窗口 + 周窗口）
+	if remainsMode {
+		if successCount > 0 {
+			info := &GroupBalanceInfoResponse{
+				TotalKeys:     int64(len(apiKeys)),
+				SuccessCount:  successCount,
+				FailCount:     failCount,
+				TotalBalance:  strconv.FormatFloat(totalBalance/float64(successCount), 'f', 1, 64) + "%",
+				TotalUsed:     strconv.FormatFloat(totalUsed/float64(successCount), 'f', 1, 64) + "%",
+				LastUpdatedAt: lastUpdatedAt,
+			}
+			// 周窗口余量/已用分别按各自有数据的密钥数量求平均
+			if weeklyTotalCount > 0 {
+				info.WeeklyTotal = strconv.FormatFloat(weeklyTotal/float64(weeklyTotalCount), 'f', 1, 64) + "%"
+			}
+			if weeklyUsedCount > 0 {
+				info.WeeklyUsed = strconv.FormatFloat(weeklyUsed/float64(weeklyUsedCount), 'f', 1, 64) + "%"
+			}
+			return info
+		}
+		return &GroupBalanceInfoResponse{
+			TotalKeys:    int64(len(apiKeys)),
+			SuccessCount: successCount,
+			FailCount:    failCount,
 		}
 	}
 
@@ -412,9 +489,9 @@ func (s *Server) newGroupResponse(ctx *gin.Context, group *models.Group) *GroupR
 		}
 	}
 
-	// 如果启用了余额查询则聚合余额信息
+	// 如果启用了余额/余量查询则聚合信息
 	var balanceInfo *GroupBalanceInfoResponse
-	if group.EnableBalanceQuery {
+	if group.EnableBalanceQuery || group.EnableRemainsQuery {
 		balanceInfo = s.aggregateGroupBalance(ctx, group)
 	}
 
@@ -439,6 +516,9 @@ func (s *Server) newGroupResponse(ctx *gin.Context, group *models.Group) *GroupR
 		BalanceQueryConfig: &BalanceQueryConfigResponse{
 			Enabled:          group.EnableBalanceQuery,
 			AggregateBalance: group.AggregateBalance,
+		},
+		RemainsQueryConfig: &RemainsQueryConfigResponse{
+			Enabled: group.EnableRemainsQuery,
 		},
 		BalanceInfo:       balanceInfo,
 		KeyNeverExpires:   group.KeyNeverExpires,
@@ -514,15 +594,15 @@ func (s *Server) inferCurrencyFromGroup(group *models.Group) string {
 	}
 	// 国内平台 host 集合，命中则返回 CNY
 	domesticHosts := map[string]bool{
-		"api.deepseek.com":       true,
-		"api.moonshot.cn":        true,
-		"api.baichuan-ai.com":    true,
-		"api.zhipuai.cn":         true,
-		"dashscope.aliyuncs.com": true,
-		"api.siliconflow.cn":     true,
-		"api.minimax.chat":       true,
-		"api.sparkai.com":        true,
-		"api.volcengine.com":     true,
+		"api.deepseek.com":        true,
+		"api.moonshot.cn":         true,
+		"api.baichuan-ai.com":     true,
+		"api.zhipuai.cn":          true,
+		"dashscope.aliyuncs.com":  true,
+		"api.siliconflow.cn":      true,
+		"api.minimax.chat":        true,
+		"api.sparkai.com":         true,
+		"api.volcengine.com":      true,
 		"api.chatanywhere.com.cn": true,
 	}
 	for _, def := range defs {

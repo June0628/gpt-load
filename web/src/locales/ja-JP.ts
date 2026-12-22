@@ -460,6 +460,26 @@ export default {
     balanceHistoryTitle: "残高履歴 - {key}",
     balanceHistoryQueriedAt: "照会時刻",
     balanceHistoryEmpty: "残高履歴記録はありません",
+    // サブスクリプション余量照会関連（MiniMax）
+    remainsInfo: "余量サマリー",
+    averageRemains: "平均5時間余量",
+    averageUsed: "平均5時間使用量",
+    intervalRemains: "5時間余量",
+    intervalUsed: "5時間使用量",
+    weeklyRemains: "週余量",
+    weeklyUsed: "週使用量",
+    noRemainsInfo: "余量情報なし",
+    remainsQueryConfig: "余量照会設定",
+    remainsQueryConfigTooltip:
+      "MiniMax サブスクリプションキーの残量定期照会を有効にするかどうかを設定（アップストリームが api.minimaxi.com のグループのみ利用可能）",
+    remainsQueryEnabled: "余量照会を有効化",
+    remainsQueryEnabledTooltip:
+      "有効にすると、MiniMax 余量 API を定期的に呼び出し、各キーの現在の区間の残量を照会します",
+    remainsQueryEnabledDescription:
+      "有効にすると、キー検証時にサブスクリプション余量（現在の区間の使用率/残量）を自動的に照会します",
+    queryRemains: "余量を今すぐ照会",
+    remainsQueryStarted: "余量照会を開始しました。更新して結果を確認してください",
+    remainsHistoryTitle: "余量履歴 - {key}",
     // キー失効設定
     keyExpirationConfig: "キー失効設定",
     keyExpirationConfigTooltip: "キーの失効戦略を設定し、キーがいつ使用できなくなるかを制御します",

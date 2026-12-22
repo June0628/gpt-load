@@ -45,13 +45,14 @@ var MessagesJaJP = map[string]string{
 	"logs.exported": "ログがエクスポートされました",
 
 	// Handler related
-	"handler.invalid_group_id":                           "無効なグループ ID",
-	"handler.aggregate_no_balance":                       "集約グループは残高照会をサポートしていません",
-	"handler.balance_query_not_enabled":                  "このグループでは残高照会が有効になっていません",
-	"handler.balance_query_in_progress":                  "このグループの残高照会が実行中です。後でもう一度お試しください",
-	"handler.balance_query_started":                      "残高照会を開始しました",
-	"handler.clear_task_failed":                          "タスクのクリアに失敗しました",
-	"handler.task_cleared":                               "タスクをクリアしました",
+	"handler.invalid_group_id":          "無効なグループ ID",
+	"handler.aggregate_no_balance":      "集約グループは残高照会をサポートしていません",
+	"handler.balance_query_not_enabled": "このグループでは残高照会が有効になっていません",
+	"handler.balance_query_in_progress": "このグループの残高照会が実行中です。後でもう一度お試しください",
+	"handler.balance_query_started":     "残高照会を開始しました",
+	"handler.remains_query_started":     "余量照会を開始しました",
+	"handler.clear_task_failed":         "タスクのクリアに失敗しました",
+	"handler.task_cleared":              "タスクをクリアしました",
 
 	// Validation related
 	"validation.invalid_group_name":                          "無効なグループ名。小文字、数字、ハイフン、アンダースコアのみ使用可能、1-100文字",
@@ -243,27 +244,27 @@ var MessagesJaJP = map[string]string{
 	"error.export_logs":              "ログのエクスポートに失敗しました",
 
 	// Login related
-	"auth.invalid_request":                   "無効なリクエスト形式",
-	"auth.authentication_successful":         "認証成功",
-	"auth.authentication_failed":             "認証失敗",
+	"auth.invalid_request":           "無効なリクエスト形式",
+	"auth.authentication_successful": "認証成功",
+	"auth.authentication_failed":     "認証失敗",
 
 	// Log upload test related
-	"handler.log_upload_not_enabled":         "ログアップロード機能が有効化されていません",
+	"handler.log_upload_not_enabled":          "ログアップロード機能が有効化されていません",
 	"handler.log_upload_cos_test_success":     "COS設定テスト成功",
 	"handler.log_upload_cos_test_failed":      "COS設定テスト失敗: {error}",
 	"handler.log_upload_cos_incomplete":       "COS設定が不完全です。SecretId、SecretKey、Bucket、Regionを確認してください",
 	"handler.log_upload_cos_auth_failed":      "認証失敗です。SecretIdとSecretKeyを確認してください",
-	"handler.log_upload_cos_not_found":         "バケットが存在しないかアクセスできません",
+	"handler.log_upload_cos_not_found":        "バケットが存在しないかアクセスできません",
 	"handler.log_upload_webdav_test_success":  "WebDAV設定テスト成功",
-	"handler.log_upload_webdav_test_failed":    "WebDAV設定テスト失敗: {error}",
+	"handler.log_upload_webdav_test_failed":   "WebDAV設定テスト失敗: {error}",
 	"handler.log_upload_webdav_url_missing":   "WebDAV URLが設定されていません",
-	"handler.log_upload_webdav_auth_failed":    "認証失敗です。ユーザー名とパスワードを確認してください",
-	"handler.log_upload_webdav_forbidden":      "アクセスが拒否されました。権限設定を確認してください",
-	"handler.log_upload_webdav_not_found":      "WebDAVパスが存在しません",
-	"handler.log_upload_unsupported_provider":  "サポートされていないプロバイダ: {provider}",
-	"handler.log_upload_request_failed":        "リクエストの作成に失敗しました: {error}",
-	"handler.log_upload_connect_failed":        "{service}サービスへの接続に失敗しました: {error}",
-	"handler.log_upload_error_status":          "{service}サービスがエラーステータスコードを返しました: {code}, レスポンス: {body}",
+	"handler.log_upload_webdav_auth_failed":   "認証失敗です。ユーザー名とパスワードを確認してください",
+	"handler.log_upload_webdav_forbidden":     "アクセスが拒否されました。権限設定を確認してください",
+	"handler.log_upload_webdav_not_found":     "WebDAVパスが存在しません",
+	"handler.log_upload_unsupported_provider": "サポートされていないプロバイダ: {provider}",
+	"handler.log_upload_request_failed":       "リクエストの作成に失敗しました: {error}",
+	"handler.log_upload_connect_failed":       "{service}サービスへの接続に失敗しました: {error}",
+	"handler.log_upload_error_status":         "{service}サービスがエラーステータスコードを返しました: {code}, レスポンス: {body}",
 
 	// Settings success message
 	"settings.update_success": "設定が正常に更新されました。設定はすべてのインスタンスでバックグラウンドで再読み込みされます。",

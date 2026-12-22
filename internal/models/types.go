@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"gpt-load/internal/failover"
 	"gpt-load/internal/types"
+	"net/url"
+	"strings"
 	"time"
 
 	"gorm.io/datatypes"
@@ -11,20 +13,23 @@ import (
 
 // BalanceInfo 存储 API 密钥的余额信息
 type BalanceInfo struct {
-	Success      bool    `json:"success"`
-	BalanceTotal string  `json:"balance_total,omitempty"`  // 余额总量
-	BalanceUsed  string  `json:"balance_used,omitempty"`   // 已用余额
-	Currency     string  `json:"currency,omitempty"`       // 货币单位
-	Status       string  `json:"status,omitempty"`         // 账户状态
-	ID           string  `json:"id,omitempty"`             // 账户/密钥 ID
-	AdminKeyID   string  `json:"admin_key_id,omitempty"`   // 管理密钥 ID（特定平台）
-	ErrorMessage string  `json:"error_message,omitempty"`  // 错误信息
-	RawData      string  `json:"raw_data,omitempty"`       // 原始响应数据（用于调试）
+	Success      bool   `json:"success"`
+	BalanceTotal string `json:"balance_total,omitempty"` // 余额总量（MiniMax 订阅为 5 小时窗口余量，如 "92%"）
+	BalanceUsed  string `json:"balance_used,omitempty"`  // 已用余额（MiniMax 订阅为 5 小时窗口已用，如 "8%"）
+	Currency     string `json:"currency,omitempty"`      // 货币单位
+	Status       string `json:"status,omitempty"`        // 账户状态
+	ID           string `json:"id,omitempty"`            // 账户/密钥 ID
+	AdminKeyID   string `json:"admin_key_id,omitempty"`  // 管理密钥 ID（特定平台）
+	ErrorMessage string `json:"error_message,omitempty"` // 错误信息
+	RawData      string `json:"raw_data,omitempty"`      // 原始响应数据（用于调试）
+	// 周窗口余量（仅 MiniMax 订阅）
+	WeeklyBalanceTotal string `json:"weekly_balance_total,omitempty"` // 周窗口余量，如 "81%"
+	WeeklyBalanceUsed  string `json:"weekly_balance_used,omitempty"`  // 周窗口已用，如 "19%"
 }
 
 // BalanceQueryResult 存储单个密钥的余额查询结果
 type BalanceQueryResult struct {
-	APIKey      *APIKey     `json:"api_key"`
+	APIKey      *APIKey      `json:"api_key"`
 	BalanceInfo *BalanceInfo `json:"balance_info"`
 }
 
@@ -63,7 +68,7 @@ type GroupConfig struct {
 	// 通知配置
 	InvalidKeyCountThreshold *int `json:"invalid_key_count_threshold,omitempty"` // 无效密钥数量阈值，超过此数量时发送通知
 	// 余额查询配置
-	EnableBalanceQuery          *bool `json:"enable_balance_query,omitempty"`          // 是否启用余额查询
+	EnableBalanceQuery          *bool `json:"enable_balance_query,omitempty"`           // 是否启用余额查询
 	BalanceQueryIntervalMinutes *int  `json:"balance_query_interval_minutes,omitempty"` // 余额查询间隔（分钟），覆盖全局配置
 }
 
@@ -106,35 +111,36 @@ type ParentAggregateGroupInfo struct {
 
 // Group 对应 groups 表
 type Group struct {
-	ID                  uint                 `gorm:"primaryKey;autoIncrement" json:"id"`
-	EffectiveConfig     types.SystemSettings `gorm:"-" json:"effective_config,omitempty"`
-	Name                string               `gorm:"type:varchar(255);not null;unique" json:"name"`
-	Endpoint            string               `gorm:"-" json:"endpoint"`
-	DisplayName         string               `gorm:"type:varchar(255)" json:"display_name"`
-	ProxyKeys           string               `gorm:"type:text" json:"proxy_keys"`
-	Description         string               `gorm:"type:varchar(512)" json:"description"`
-	GroupType           string               `gorm:"type:varchar(50);default:'standard'" json:"group_type"`
-	Upstreams           datatypes.JSON       `gorm:"type:json;not null" json:"upstreams"`
-	ValidationEndpoint  string               `gorm:"type:varchar(255)" json:"validation_endpoint"`
-	ChannelType         string               `gorm:"type:varchar(50);not null" json:"channel_type"`
-	EnableBalanceQuery  bool                 `gorm:"default:false" json:"enable_balance_query"`
-	AggregateBalance    bool                 `gorm:"default:false" json:"aggregate_balance"`
-	BalanceQueryPath    string               `gorm:"type:varchar(500)" json:"balance_query_path"`
-	Sort                int                  `gorm:"default:0" json:"sort"`
-	TestModel           string               `gorm:"type:varchar(255);not null" json:"test_model"`
-	ParamOverrides      datatypes.JSONMap    `gorm:"type:json" json:"param_overrides"`
-	Config              datatypes.JSONMap    `gorm:"type:json" json:"config"`
-	HeaderRules         datatypes.JSON       `gorm:"type:json" json:"header_rules"`
-	ModelRedirectRules  datatypes.JSONMap    `gorm:"type:json" json:"model_redirect_rules"`
-	ModelRedirectStrict bool                 `gorm:"default:false" json:"model_redirect_strict"`
-	KeyNeverExpires     bool                 `gorm:"default:false" json:"key_never_expires"`
-	DailyRequestLimit   int                  `gorm:"default:0" json:"daily_request_limit"`
-	APIKeys             []APIKey             `gorm:"foreignKey:GroupID" json:"api_keys"`
-	SubGroups           []GroupSubGroup      `gorm:"-" json:"sub_groups,omitempty"`
-	LastValidatedAt     *time.Time           `gorm:"column:last_validated_at" json:"last_validated_at"`
-	LastBalanceQueriedAt *time.Time          `gorm:"column:last_balance_queried_at" json:"last_balance_queried_at"`
-	CreatedAt           time.Time            `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt           time.Time            `gorm:"column:updated_at" json:"updated_at"`
+	ID                   uint                 `gorm:"primaryKey;autoIncrement" json:"id"`
+	EffectiveConfig      types.SystemSettings `gorm:"-" json:"effective_config,omitempty"`
+	Name                 string               `gorm:"type:varchar(255);not null;unique" json:"name"`
+	Endpoint             string               `gorm:"-" json:"endpoint"`
+	DisplayName          string               `gorm:"type:varchar(255)" json:"display_name"`
+	ProxyKeys            string               `gorm:"type:text" json:"proxy_keys"`
+	Description          string               `gorm:"type:varchar(512)" json:"description"`
+	GroupType            string               `gorm:"type:varchar(50);default:'standard'" json:"group_type"`
+	Upstreams            datatypes.JSON       `gorm:"type:json;not null" json:"upstreams"`
+	ValidationEndpoint   string               `gorm:"type:varchar(255)" json:"validation_endpoint"`
+	ChannelType          string               `gorm:"type:varchar(50);not null" json:"channel_type"`
+	EnableBalanceQuery   bool                 `gorm:"default:false" json:"enable_balance_query"`
+	EnableRemainsQuery   bool                 `gorm:"default:false" json:"enable_remains_query"`
+	AggregateBalance     bool                 `gorm:"default:false" json:"aggregate_balance"`
+	BalanceQueryPath     string               `gorm:"type:varchar(500)" json:"balance_query_path"`
+	Sort                 int                  `gorm:"default:0" json:"sort"`
+	TestModel            string               `gorm:"type:varchar(255);not null" json:"test_model"`
+	ParamOverrides       datatypes.JSONMap    `gorm:"type:json" json:"param_overrides"`
+	Config               datatypes.JSONMap    `gorm:"type:json" json:"config"`
+	HeaderRules          datatypes.JSON       `gorm:"type:json" json:"header_rules"`
+	ModelRedirectRules   datatypes.JSONMap    `gorm:"type:json" json:"model_redirect_rules"`
+	ModelRedirectStrict  bool                 `gorm:"default:false" json:"model_redirect_strict"`
+	KeyNeverExpires      bool                 `gorm:"default:false" json:"key_never_expires"`
+	DailyRequestLimit    int                  `gorm:"default:0" json:"daily_request_limit"`
+	APIKeys              []APIKey             `gorm:"foreignKey:GroupID" json:"api_keys"`
+	SubGroups            []GroupSubGroup      `gorm:"-" json:"sub_groups,omitempty"`
+	LastValidatedAt      *time.Time           `gorm:"column:last_validated_at" json:"last_validated_at"`
+	LastBalanceQueriedAt *time.Time           `gorm:"column:last_balance_queried_at" json:"last_balance_queried_at"`
+	CreatedAt            time.Time            `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt            time.Time            `gorm:"column:updated_at" json:"updated_at"`
 
 	// 用于缓存
 	ProxyKeysMap              map[string]struct{}        `gorm:"-" json:"-"`
@@ -168,6 +174,51 @@ func (g *Group) ShouldQueryBalance() bool {
 	return false
 }
 
+// miniMaxUpstreamHost MiniMax 上游主机名
+const miniMaxUpstreamHost = "api.minimaxi.com"
+
+// isMiniMaxUpstreamURL 判断上游地址的主机名是否为 MiniMax（api.minimaxi.com）
+// 仅做主机名精确匹配，避免路径中包含同样字符串的其他域名被误判
+func isMiniMaxUpstreamURL(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	return host != "" && strings.EqualFold(host, miniMaxUpstreamHost)
+}
+
+// HasMiniMaxUpstream 判断分组上游是否包含 MiniMax（api.minimaxi.com）
+func (g *Group) HasMiniMaxUpstream() bool {
+	if len(g.Upstreams) == 0 {
+		return false
+	}
+	var defs []struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(g.Upstreams, &defs); err != nil {
+		return false
+	}
+	for _, def := range defs {
+		if def.URL == "" {
+			continue
+		}
+		if isMiniMaxUpstreamURL(def.URL) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldQueryRemains 判断是否应该查询订阅余量
+// 仅对启用余量查询且上游为 MiniMax（api.minimaxi.com）的分组生效
+func (g *Group) ShouldQueryRemains() bool {
+	if !g.EnableRemainsQuery {
+		return false
+	}
+	return g.HasMiniMaxUpstream()
+}
+
 // APIKey 对应 api_keys 表
 type APIKey struct {
 	ID           uint       `gorm:"primaryKey;autoIncrement;index:idx_api_keys_group_last_used_id,priority:3" json:"id"`
@@ -186,6 +237,9 @@ type APIKey struct {
 	BalanceTotal  string `gorm:"type:varchar(100);default:''" json:"balance_total"`
 	BalanceUsed   string `gorm:"type:varchar(100);default:''" json:"balance_used"`
 	BalanceStatus string `gorm:"type:varchar(100);default:''" json:"balance_status"`
+	// 周窗口余量字段（仅 MiniMax 订阅余量查询使用）
+	BalanceWeeklyTotal string `gorm:"type:varchar(100);default:''" json:"balance_weekly_total"` // 周窗口余量，如 "81%"
+	BalanceWeeklyUsed  string `gorm:"type:varchar(100);default:''" json:"balance_weekly_used"`  // 周窗口已用，如 "19%"
 }
 
 // 请求类型常量
@@ -276,22 +330,25 @@ type KeyDailyRequest struct {
 	ID        uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	KeyID     uint      `gorm:"not null;uniqueIndex:idx_key_daily_date" json:"key_id"`
 	Date      time.Time `gorm:"type:date;not null;uniqueIndex:idx_key_daily_date" json:"date"` // 日期（不含时间）
-	Count     int64     `gorm:"not null;default:0" json:"count"`                                 // 当日请求次数
+	Count     int64     `gorm:"not null;default:0" json:"count"`                               // 当日请求次数
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // BalanceHistory 对应 balance_histories 表，记录每次余额查询的历史快照
 type BalanceHistory struct {
-	ID           uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	GroupID      uint      `gorm:"not null;index:idx_balance_history_group_id" json:"group_id"`
-	GroupName    string    `gorm:"type:varchar(255);index:idx_balance_history_group_name" json:"group_name"`
-	KeyID        uint      `gorm:"not null;index:idx_balance_history_key_id" json:"key_id"`
-	KeyHash      string    `gorm:"type:varchar(128);index" json:"key_hash"`
-	BalanceTotal string    `gorm:"type:varchar(100)" json:"balance_total"`
-	BalanceUsed  string    `gorm:"type:varchar(100)" json:"balance_used"`
-	Currency     string    `gorm:"type:varchar(20)" json:"currency"`
-	Status       string    `gorm:"type:varchar(100)" json:"status"`
-	QueriedAt    time.Time `gorm:"not null;index:idx_balance_history_queried_at" json:"queried_at"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           uint   `gorm:"primaryKey;autoIncrement" json:"id"`
+	GroupID      uint   `gorm:"not null;index:idx_balance_history_group_id" json:"group_id"`
+	GroupName    string `gorm:"type:varchar(255);index:idx_balance_history_group_name" json:"group_name"`
+	KeyID        uint   `gorm:"not null;index:idx_balance_history_key_id" json:"key_id"`
+	KeyHash      string `gorm:"type:varchar(128);index" json:"key_hash"`
+	BalanceTotal string `gorm:"type:varchar(100)" json:"balance_total"`
+	BalanceUsed  string `gorm:"type:varchar(100)" json:"balance_used"`
+	Currency     string `gorm:"type:varchar(20)" json:"currency"`
+	Status       string `gorm:"type:varchar(100)" json:"status"`
+	// 周窗口余量（仅 MiniMax 订阅）
+	BalanceWeeklyTotal string    `gorm:"type:varchar(100);default:''" json:"balance_weekly_total"`
+	BalanceWeeklyUsed  string    `gorm:"type:varchar(100);default:''" json:"balance_weekly_used"`
+	QueriedAt          time.Time `gorm:"not null;index:idx_balance_history_queried_at" json:"queried_at"`
+	CreatedAt          time.Time `json:"created_at"`
 }

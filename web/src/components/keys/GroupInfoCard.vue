@@ -10,6 +10,7 @@ import type {
 import { appState } from "@/utils/app-state";
 import { copy } from "@/utils/clipboard";
 import { getGroupDisplayName, maskProxyKeys } from "@/utils/display";
+import { isRemainsQueryEnabled } from "@/utils/upstream";
 import {
   ChevronDown,
   CopyOutline,
@@ -162,6 +163,12 @@ const hasAdvancedConfig = computed(() => {
 const isAggregateGroup = computed(() => {
   return props.group?.group_type === "aggregate";
 });
+
+// 是否开启余额/余量查询（用于汇总信息展示）
+const balanceQueryEnabled = computed(() => !!props.group?.balance_query_config?.enabled);
+// 余量模式：MiniMax 上游开启余量查询时，后端实际返回的是余量百分比
+const remainsMode = computed(() => isRemainsQueryEnabled(props.group));
+const anyQueryEnabled = computed(() => balanceQueryEnabled.value || remainsMode.value);
 
 // 计算有效子分组数（weight > 0 且有可用密钥）
 const activeSubGroupsCount = computed(() => {
@@ -548,9 +555,11 @@ onMounted(() => {
                 </n-tooltip>
               </n-statistic>
             </n-grid-item>
-            <n-grid-item span="1" v-if="group?.balance_query_config?.enabled">
-              <!-- 余额汇总信息 -->
-              <n-statistic :label="`${t('keys.balanceInfo')}`">
+            <n-grid-item span="1" v-if="anyQueryEnabled">
+              <!-- 余额/余量汇总信息 -->
+              <n-statistic
+                :label="remainsMode ? `${t('keys.remainsInfo')}` : `${t('keys.balanceInfo')}`"
+              >
                 <template #default>
                   <div class="balance-info">
                     <div v-if="group?.balance_info" class="balance-content">
@@ -560,7 +569,7 @@ onMounted(() => {
                             {{ group.balance_info.total_balance || "N/A" }}
                           </n-gradient-text>
                         </template>
-                        {{ t("keys.totalBalance") }}
+                        {{ remainsMode ? t("keys.averageRemains") : t("keys.totalBalance") }}
                       </n-tooltip>
                       <n-divider vertical />
                       <n-tooltip trigger="hover">
@@ -569,7 +578,7 @@ onMounted(() => {
                             {{ group.balance_info.total_used || "N/A" }}
                           </n-gradient-text>
                         </template>
-                        {{ t("keys.totalUsed") }}
+                        {{ remainsMode ? t("keys.averageUsed") : t("keys.totalUsed") }}
                       </n-tooltip>
                       <n-divider vertical />
                       <n-tooltip trigger="hover">
@@ -584,8 +593,20 @@ onMounted(() => {
                         </template>
                         {{ t("keys.balanceQuerySuccess") }}
                       </n-tooltip>
+                      <!-- 周窗口余量（MiniMax 订阅） -->
+                      <div
+                        v-if="remainsMode && group.balance_info.weekly_total"
+                        class="balance-weekly"
+                      >
+                        {{ t("keys.weeklyRemains") }}
+                        {{ group.balance_info.weekly_total }} ·
+                        {{ t("keys.weeklyUsed") }}
+                        {{ group.balance_info.weekly_used || "N/A" }}
+                      </div>
                     </div>
-                    <span v-else class="no-balance">{{ t("keys.noBalanceInfo") }}</span>
+                    <span v-else class="no-balance">
+                      {{ remainsMode ? t("keys.noRemainsInfo") : t("keys.noBalanceInfo") }}
+                    </span>
                   </div>
                 </template>
               </n-statistic>
@@ -1213,5 +1234,12 @@ onMounted(() => {
 .no-balance {
   color: var(--text-tertiary);
   font-size: 0.875rem;
+}
+
+.balance-weekly {
+  width: 100%;
+  margin-top: 2px;
+  color: var(--text-tertiary);
+  font-size: 12px;
 }
 </style>

@@ -143,8 +143,8 @@ func (s *Server) QueryBalance(c *gin.Context) {
 		return
 	}
 
-	// 检查是否启用了余额查询
-	if !group.ShouldQueryBalance() {
+	// 检查是否启用了余额/余量查询
+	if !group.ShouldQueryBalance() && !group.ShouldQueryRemains() {
 		response.Error(c, app_errors.NewAPIError(app_errors.ErrBadRequest, i18n.Message(c, "handler.balance_query_not_enabled")))
 		return
 	}
@@ -155,14 +155,19 @@ func (s *Server) QueryBalance(c *gin.Context) {
 		return
 	}
 
-	// 异步执行余额查询
+	// 异步执行余额/余量查询
 	go func(g *models.Group) {
 		defer s.KeyService.ReleaseBalanceQueryLock(g.ID)
 		s.KeyService.QueryGroupBalances(g)
 	}(group)
 
+	// 根据启用的类型返回对应的启动提示（MiniMax 上游开启余量查询时实际走余量接口）
+	startedMsg := "handler.balance_query_started"
+	if group.ShouldQueryRemains() {
+		startedMsg = "handler.remains_query_started"
+	}
 	response.Success(c, gin.H{
-		"message":    i18n.Message(c, "handler.balance_query_started"),
+		"message":    i18n.Message(c, startedMsg),
 		"group_name": group.Name,
 	})
 }
@@ -198,11 +203,11 @@ type TestLogUploadConfigRequest struct {
 	LogUploadProvider         string `json:"log_upload_provider"`
 	LogUploadTencentSecretID  string `json:"log_upload_tencent_secret_id"`
 	LogUploadTencentSecretKey string `json:"log_upload_tencent_secret_key"`
-	LogUploadTencentBucket     string `json:"log_upload_tencent_bucket"`
-	LogUploadTencentRegion     string `json:"log_upload_tencent_region"`
-	LogUploadWebDAVURL         string `json:"log_upload_webdav_url"`
-	LogUploadWebDAVUsername    string `json:"log_upload_webdav_username"`
-	LogUploadWebDAVPassword    string `json:"log_upload_webdav_password"`
+	LogUploadTencentBucket    string `json:"log_upload_tencent_bucket"`
+	LogUploadTencentRegion    string `json:"log_upload_tencent_region"`
+	LogUploadWebDAVURL        string `json:"log_upload_webdav_url"`
+	LogUploadWebDAVUsername   string `json:"log_upload_webdav_username"`
+	LogUploadWebDAVPassword   string `json:"log_upload_webdav_password"`
 }
 
 // TestLogUploadConfig 测试日志上传配置是否可以连接

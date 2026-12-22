@@ -6,6 +6,7 @@ import GroupList from "@/components/keys/GroupList.vue";
 import KeyTable from "@/components/keys/KeyTable.vue";
 import SubGroupTable from "@/components/keys/SubGroupTable.vue";
 import type { Group, SubGroupInfo } from "@/types/models";
+import { isRemainsQueryEnabled } from "@/utils/upstream";
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -23,10 +24,13 @@ onMounted(async () => {
   // startBalancePolling 由 watch(selectedGroup) 自动触发，无需在此重复调用
 });
 
-// 余额查询轮询：当选中分组启用余额查询时，每 60 秒自动刷新数据
+// 余额/余量查询轮询：当选中分组启用余额查询或余量查询时，每 60 秒自动刷新数据
 function startBalancePolling() {
   stopBalancePolling();
-  if (selectedGroup.value?.balance_query_config?.enabled) {
+  if (
+    selectedGroup.value?.balance_query_config?.enabled ||
+    isRemainsQueryEnabled(selectedGroup.value)
+  ) {
     balancePollTimer = window.setInterval(async () => {
       await loadGroups(true);
     }, 60000);

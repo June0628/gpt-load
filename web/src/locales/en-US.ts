@@ -463,6 +463,26 @@ export default {
     balanceHistoryTitle: "Balance History - {key}",
     balanceHistoryQueriedAt: "Query Time",
     balanceHistoryEmpty: "No balance history records",
+    // Subscription remains query related (MiniMax)
+    remainsInfo: "Remains Summary",
+    averageRemains: "Avg 5h Remains",
+    averageUsed: "Avg 5h Used",
+    intervalRemains: "5h Remains",
+    intervalUsed: "5h Used",
+    weeklyRemains: "Weekly Remains",
+    weeklyUsed: "Weekly Used",
+    noRemainsInfo: "No remains information",
+    remainsQueryConfig: "Remains Query Configuration",
+    remainsQueryConfigTooltip:
+      "Configure whether to periodically query the remaining quota of MiniMax subscription keys (only available for groups with the api.minimaxi.com upstream)",
+    remainsQueryEnabled: "Enable Remains Query",
+    remainsQueryEnabledTooltip:
+      "When enabled, the system will periodically call the MiniMax remains API to query the remaining quota of each key in the current interval",
+    remainsQueryEnabledDescription:
+      "When enabled, the system will automatically query subscription remains (used/remaining percent of the current interval) when validating keys",
+    queryRemains: "Query Remains Now",
+    remainsQueryStarted: "Remains query started, please refresh to see results",
+    remainsHistoryTitle: "Remains History - {key}",
     // Key expiration config
     keyExpirationConfig: "Key Expiration Config",
     keyExpirationConfigTooltip:

@@ -21,6 +21,7 @@ import {
 } from "naive-ui";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { hasMiniMaxUpstream } from "@/utils/upstream";
 
 interface Props {
   show: boolean;
@@ -83,6 +84,9 @@ interface GroupFormData {
     enabled: boolean;
     aggregate_balance: boolean;
   };
+  remains_query_config?: {
+    enabled: boolean;
+  };
   key_never_expires: boolean;
   daily_request_limit: number;
 }
@@ -113,6 +117,9 @@ const formData = reactive<GroupFormData>({
   balance_query_config: {
     enabled: false,
     aggregate_balance: false,
+  },
+  remains_query_config: {
+    enabled: false,
   },
   key_never_expires: false,
   daily_request_limit: 0,
@@ -157,6 +164,9 @@ const upstreamPlaceholder = computed(() => {
       return t("keys.enterUpstreamUrl");
   }
 });
+
+// 判断上游是否包含 MiniMax（api.minimaxi.com），用于显示余量查询配置
+const isMiniMaxUpstream = computed(() => hasMiniMaxUpstream(formData.upstreams));
 
 const validationEndpointPlaceholder = computed(() => {
   switch (formData.channel_type) {
@@ -321,6 +331,9 @@ function resetForm() {
       enabled: false,
       aggregate_balance: false,
     },
+    remains_query_config: {
+      enabled: false,
+    },
     key_never_expires: false,
     daily_request_limit: 0,
   });
@@ -372,6 +385,9 @@ function loadGroupData() {
     balance_query_config: props.group.balance_query_config || {
       enabled: false,
       aggregate_balance: false,
+    },
+    remains_query_config: props.group.remains_query_config || {
+      enabled: false,
     },
     key_never_expires: props.group.key_never_expires || false,
     daily_request_limit: props.group.daily_request_limit || 0,
@@ -564,6 +580,7 @@ async function handleSubmit() {
         })),
       proxy_keys: formData.proxy_keys,
       balance_query_config: formData.balance_query_config,
+      remains_query_config: formData.remains_query_config,
       key_never_expires: formData.key_never_expires,
       daily_request_limit: formData.daily_request_limit,
     };
@@ -1282,6 +1299,62 @@ async function handleSubmit() {
                   <template #feedback>
                     <div style="font-size: 12px; color: #999; margin: 4px 0">
                       {{ t("keys.aggregateBalanceDescription") }}
+                    </div>
+                  </template>
+                </n-form-item>
+              </div>
+
+              <!-- 余量查询配置（仅上游为 MiniMax 时显示） -->
+              <div
+                v-if="formData.group_type !== 'aggregate' && isMiniMaxUpstream"
+                class="config-section"
+              >
+                <h5 class="config-title-with-tooltip">
+                  {{ t("keys.remainsQueryConfig") }}
+                  <n-tooltip trigger="hover" placement="top">
+                    <template #trigger>
+                      <n-icon :component="HelpCircleOutline" class="help-icon config-help" />
+                    </template>
+                    {{ t("keys.remainsQueryConfigTooltip") }}
+                  </n-tooltip>
+                </h5>
+
+                <n-form-item>
+                  <template #label>
+                    <div class="form-label-with-tooltip">
+                      {{ t("keys.remainsQueryEnabled") }}
+                      <n-tooltip trigger="hover" placement="top">
+                        <template #trigger>
+                          <n-icon :component="HelpCircleOutline" class="help-icon" />
+                        </template>
+                        {{ t("keys.remainsQueryEnabledTooltip") }}
+                      </n-tooltip>
+                    </div>
+                  </template>
+                  <div style="display: flex; align-items: center; gap: 12px">
+                    <n-switch
+                      :checked-value="true"
+                      :unchecked-value="false"
+                      :value="formData.remains_query_config?.enabled"
+                      @update:value="
+                        val => {
+                          if (formData.remains_query_config) {
+                            formData.remains_query_config.enabled = val;
+                          }
+                        }
+                      "
+                    />
+                    <span style="font-size: 14px; color: #666">
+                      {{
+                        formData.remains_query_config?.enabled
+                          ? t("common.enabled")
+                          : t("common.disabled")
+                      }}
+                    </span>
+                  </div>
+                  <template #feedback>
+                    <div style="font-size: 12px; color: #999; margin: 4px 0">
+                      {{ t("keys.remainsQueryEnabledDescription") }}
                     </div>
                   </template>
                 </n-form-item>

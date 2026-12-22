@@ -372,41 +372,66 @@ func (p *KeyProvider) handleFailure(apiKey *models.APIKey, group *models.Group, 
 	if err != nil {
 		return fmt.Errorf("failed to get key details from store: %w", err)
 	}
+	// 防御性检查：key 详情为空说明该 key 已被删除但仍残留在缓存中，跳过失败处理
+	if keyDetails["id"] == "" {
+		return nil
+	}
 
 	if keyDetails["status"] == models.KeyStatusInvalid {
 		return nil
 	}
 
+	// 先在 Store 中原子递增失败计数，避免并发场景下计数丢失
+	newFailureCount, err := p.store.HIncrBy(keyHashKey, "failure_count", 1)
+	if err != nil {
+		return fmt.Errorf("failed to increment failure count in store: %w", err)
+	}
+
 	// 获取该分组的有效配置
 	blacklistThreshold := group.EffectiveConfig.BlacklistThreshold
-
 	var shouldBlacklist bool
-	var newFailureCount int64
+	var effectiveFailureCount = newFailureCount
 
 	err = p.executeTransactionWithRetry(func(tx *gorm.DB) error {
-		var key models.APIKey
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").First(&key, apiKey.ID).Error; err != nil {
-			return fmt.Errorf("failed to lock key %d for update: %w", apiKey.ID, err)
+		// 读取 DB 中的失败计数：Store 计数丢失（重启、淘汰）时以 DB 值兜底，避免拉黑判断从头累计
+		var dbFailureCount int64
+		if err := tx.Model(&models.APIKey{}).Select("failure_count").Where("id = ?", apiKey.ID).Scan(&dbFailureCount).Error; err != nil {
+			return fmt.Errorf("failed to read failure count for key %d: %w", apiKey.ID, err)
 		}
+		// 以 Store 原子递增值与 DB 现值 +1 中的较大者为准
+		effectiveFailureCount = max(newFailureCount, dbFailureCount+1)
+		shouldBlacklist = blacklistThreshold > 0 && effectiveFailureCount >= int64(blacklistThreshold) && !group.KeyNeverExpires
 
-		// 使用 DB 锁定行的最新值计算失败次数，避免缓存旧值导致的并发丢失递增
-		newFailureCount = key.FailureCount + 1
-
-		updates := map[string]any{"failure_count": newFailureCount}
-
-		// 检查是否应该将密钥加入黑名单
-		// 条件：1. 黑名单阈值 > 0 且失败次数达到阈值
-		//       2. 分组没有开启"密钥不失效"选项
-		shouldBlacklist = blacklistThreshold > 0 && newFailureCount >= int64(blacklistThreshold) && !group.KeyNeverExpires
-
+		// 使用 CASE WHEN 保证 DB 中的 failure_count 只增不减
+		updates := map[string]any{
+			"failure_count": gorm.Expr(
+				"CASE WHEN failure_count < ? THEN ? ELSE failure_count END",
+				effectiveFailureCount,
+				effectiveFailureCount,
+			),
+		}
 		if shouldBlacklist {
 			updates["status"] = models.KeyStatusInvalid
 		}
 
-		if err := tx.Model(&key).Updates(updates).Error; err != nil {
-			return fmt.Errorf("failed to update key stats in DB: %w", err)
+		result := tx.Model(&models.APIKey{}).Where("id = ?", apiKey.ID).Updates(updates)
+		if result.Error != nil {
+			return fmt.Errorf("failed to persist key failure state in DB: %w", result.Error)
 		}
-
+		// 如果没有行受影响，说明该 key 可能已被删除
+		if result.RowsAffected == 0 {
+			var existingKeyCount int64
+			if err := tx.Model(&models.APIKey{}).Where("id = ?", apiKey.ID).Count(&existingKeyCount).Error; err != nil {
+				return fmt.Errorf("failed to verify key %d after empty update: %w", apiKey.ID, err)
+			}
+			// key 已从 DB 删除，清理 Store 中的残留缓存
+			if existingKeyCount == 0 {
+				if err := p.store.Delete(keyHashKey); err != nil {
+					return fmt.Errorf("failed to clean up deleted key %d from store: %w", apiKey.ID, err)
+				}
+				return nil
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -414,12 +439,10 @@ func (p *KeyProvider) handleFailure(apiKey *models.APIKey, group *models.Group, 
 	}
 
 	// 事务提交后重读 DB 最终状态，避免并发 handleSuccess 的缓存写入覆盖正确的 failure 状态
-	// 注意：重读与另一个并发 handleSuccess/handleFailure 之间仍存在微小竞态窗口，
-	// 但最终一致性由下次请求的 CheckDailyRequestLimit / handleSuccess 修正，当前场景可接受
 	var finalKey models.APIKey
 	if err := p.db.First(&finalKey, apiKey.ID).Error; err != nil {
 		logrus.WithFields(logrus.Fields{"keyID": apiKey.ID, "error": err}).Warn("Failed to re-read key from DB for cache sync, using transaction values")
-		finalKey.FailureCount = newFailureCount
+		finalKey.FailureCount = effectiveFailureCount
 		if shouldBlacklist {
 			finalKey.Status = models.KeyStatusInvalid
 		}
@@ -973,6 +996,9 @@ func (p *KeyProvider) UpdateBalanceSync(apiKey *models.APIKey, group *models.Gro
 		"balance_total":  balanceInfo.BalanceTotal,
 		"balance_used":   balanceInfo.BalanceUsed,
 		"balance_status": balanceInfo.Status,
+		// 周窗口余量（MiniMax 订阅，其他平台为空字符串）
+		"balance_weekly_total": balanceInfo.WeeklyBalanceTotal,
+		"balance_weekly_used":  balanceInfo.WeeklyBalanceUsed,
 	}
 
 	if err := p.db.Model(apiKey).Updates(updates).Error; err != nil {
@@ -985,29 +1011,33 @@ func (p *KeyProvider) UpdateBalanceSync(apiKey *models.APIKey, group *models.Gro
 
 	// 记录余额查询历史快照，失败不影响主流程
 	history := models.BalanceHistory{
-		GroupID:      group.ID,
-		GroupName:    group.Name,
-		KeyID:        apiKey.ID,
-		KeyHash:      apiKey.KeyHash,
-		BalanceTotal: balanceInfo.BalanceTotal,
-		BalanceUsed:  balanceInfo.BalanceUsed,
-		Currency:     balanceInfo.Currency,
-		Status:       balanceInfo.Status,
-		QueriedAt:    time.Now(),
+		GroupID:            group.ID,
+		GroupName:          group.Name,
+		KeyID:              apiKey.ID,
+		KeyHash:            apiKey.KeyHash,
+		BalanceTotal:       balanceInfo.BalanceTotal,
+		BalanceUsed:        balanceInfo.BalanceUsed,
+		Currency:           balanceInfo.Currency,
+		Status:             balanceInfo.Status,
+		BalanceWeeklyTotal: balanceInfo.WeeklyBalanceTotal,
+		BalanceWeeklyUsed:  balanceInfo.WeeklyBalanceUsed,
+		QueriedAt:          time.Now(),
 	}
 	if err := p.db.Create(&history).Error; err != nil {
 		logrus.WithFields(logrus.Fields{
-			"key_id":  apiKey.ID,
+			"key_id":   apiKey.ID,
 			"group_id": group.ID,
-			"error":   err,
+			"error":    err,
 		}).Warn("Failed to record balance history")
 	}
 
 	// 更新缓存，失败时重试最多 3 次
 	cacheUpdates := map[string]any{
-		"balance_total":  balanceInfo.BalanceTotal,
-		"balance_used":   balanceInfo.BalanceUsed,
-		"balance_status": balanceInfo.Status,
+		"balance_total":        balanceInfo.BalanceTotal,
+		"balance_used":         balanceInfo.BalanceUsed,
+		"balance_status":       balanceInfo.Status,
+		"balance_weekly_total": balanceInfo.WeeklyBalanceTotal,
+		"balance_weekly_used":  balanceInfo.WeeklyBalanceUsed,
 	}
 	var cacheErr error
 	for i := 0; i < 3; i++ {
