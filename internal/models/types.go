@@ -70,6 +70,8 @@ type GroupConfig struct {
 	// 余额查询配置
 	EnableBalanceQuery          *bool `json:"enable_balance_query,omitempty"`           // 是否启用余额查询
 	BalanceQueryIntervalMinutes *int  `json:"balance_query_interval_minutes,omitempty"` // 余额查询间隔（分钟），覆盖全局配置
+	// 余量查询配置（MiniMax 订阅）
+	RemainsQueryIntervalMinutes *int `json:"remains_query_interval_minutes,omitempty"` // 余量查询间隔（分钟），覆盖全局配置
 }
 
 // HeaderRule 定义头部操作的单条规则
@@ -111,36 +113,39 @@ type ParentAggregateGroupInfo struct {
 
 // Group 对应 groups 表
 type Group struct {
-	ID                   uint                 `gorm:"primaryKey;autoIncrement" json:"id"`
-	EffectiveConfig      types.SystemSettings `gorm:"-" json:"effective_config,omitempty"`
-	Name                 string               `gorm:"type:varchar(255);not null;unique" json:"name"`
-	Endpoint             string               `gorm:"-" json:"endpoint"`
-	DisplayName          string               `gorm:"type:varchar(255)" json:"display_name"`
-	ProxyKeys            string               `gorm:"type:text" json:"proxy_keys"`
-	Description          string               `gorm:"type:varchar(512)" json:"description"`
-	GroupType            string               `gorm:"type:varchar(50);default:'standard'" json:"group_type"`
-	Upstreams            datatypes.JSON       `gorm:"type:json;not null" json:"upstreams"`
-	ValidationEndpoint   string               `gorm:"type:varchar(255)" json:"validation_endpoint"`
-	ChannelType          string               `gorm:"type:varchar(50);not null" json:"channel_type"`
-	EnableBalanceQuery   bool                 `gorm:"default:false" json:"enable_balance_query"`
-	EnableRemainsQuery   bool                 `gorm:"default:false" json:"enable_remains_query"`
-	AggregateBalance     bool                 `gorm:"default:false" json:"aggregate_balance"`
-	BalanceQueryPath     string               `gorm:"type:varchar(500)" json:"balance_query_path"`
-	Sort                 int                  `gorm:"default:0" json:"sort"`
-	TestModel            string               `gorm:"type:varchar(255);not null" json:"test_model"`
-	ParamOverrides       datatypes.JSONMap    `gorm:"type:json" json:"param_overrides"`
-	Config               datatypes.JSONMap    `gorm:"type:json" json:"config"`
-	HeaderRules          datatypes.JSON       `gorm:"type:json" json:"header_rules"`
-	ModelRedirectRules   datatypes.JSONMap    `gorm:"type:json" json:"model_redirect_rules"`
-	ModelRedirectStrict  bool                 `gorm:"default:false" json:"model_redirect_strict"`
-	KeyNeverExpires      bool                 `gorm:"default:false" json:"key_never_expires"`
-	DailyRequestLimit    int                  `gorm:"default:0" json:"daily_request_limit"`
-	APIKeys              []APIKey             `gorm:"foreignKey:GroupID" json:"api_keys"`
-	SubGroups            []GroupSubGroup      `gorm:"-" json:"sub_groups,omitempty"`
-	LastValidatedAt      *time.Time           `gorm:"column:last_validated_at" json:"last_validated_at"`
-	LastBalanceQueriedAt *time.Time           `gorm:"column:last_balance_queried_at" json:"last_balance_queried_at"`
-	CreatedAt            time.Time            `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt            time.Time            `gorm:"column:updated_at" json:"updated_at"`
+	ID                 uint                 `gorm:"primaryKey;autoIncrement" json:"id"`
+	EffectiveConfig    types.SystemSettings `gorm:"-" json:"effective_config,omitempty"`
+	Name               string               `gorm:"type:varchar(255);not null;unique" json:"name"`
+	Endpoint           string               `gorm:"-" json:"endpoint"`
+	DisplayName        string               `gorm:"type:varchar(255)" json:"display_name"`
+	ProxyKeys          string               `gorm:"type:text" json:"proxy_keys"`
+	Description        string               `gorm:"type:varchar(512)" json:"description"`
+	GroupType          string               `gorm:"type:varchar(50);default:'standard'" json:"group_type"`
+	Upstreams          datatypes.JSON       `gorm:"type:json;not null" json:"upstreams"`
+	ValidationEndpoint string               `gorm:"type:varchar(255)" json:"validation_endpoint"`
+	ChannelType        string               `gorm:"type:varchar(50);not null" json:"channel_type"`
+	EnableBalanceQuery bool                 `gorm:"default:false" json:"enable_balance_query"`
+	EnableRemainsQuery bool                 `gorm:"default:false" json:"enable_remains_query"`
+	// Kimi（月之暗面）用量余量查询配置（Admin Key 加密存储，不直接返回）
+	KimiAdminKey         string            `gorm:"type:text" json:"-"`
+	KimiQuotaTotalTokens int64             `gorm:"default:0" json:"kimi_quota_total_tokens"` // 月度总配额（token），余量 = 配额 - 已用
+	AggregateBalance     bool              `gorm:"default:false" json:"aggregate_balance"`
+	BalanceQueryPath     string            `gorm:"type:varchar(500)" json:"balance_query_path"`
+	Sort                 int               `gorm:"default:0" json:"sort"`
+	TestModel            string            `gorm:"type:varchar(255);not null" json:"test_model"`
+	ParamOverrides       datatypes.JSONMap `gorm:"type:json" json:"param_overrides"`
+	Config               datatypes.JSONMap `gorm:"type:json" json:"config"`
+	HeaderRules          datatypes.JSON    `gorm:"type:json" json:"header_rules"`
+	ModelRedirectRules   datatypes.JSONMap `gorm:"type:json" json:"model_redirect_rules"`
+	ModelRedirectStrict  bool              `gorm:"default:false" json:"model_redirect_strict"`
+	KeyNeverExpires      bool              `gorm:"default:false" json:"key_never_expires"`
+	DailyRequestLimit    int               `gorm:"default:0" json:"daily_request_limit"`
+	APIKeys              []APIKey          `gorm:"foreignKey:GroupID" json:"api_keys"`
+	SubGroups            []GroupSubGroup   `gorm:"-" json:"sub_groups,omitempty"`
+	LastValidatedAt      *time.Time        `gorm:"column:last_validated_at" json:"last_validated_at"`
+	LastBalanceQueriedAt *time.Time        `gorm:"column:last_balance_queried_at" json:"last_balance_queried_at"`
+	CreatedAt            time.Time         `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt            time.Time         `gorm:"column:updated_at" json:"updated_at"`
 
 	// 用于缓存
 	ProxyKeysMap              map[string]struct{}        `gorm:"-" json:"-"`
@@ -210,13 +215,54 @@ func (g *Group) HasMiniMaxUpstream() bool {
 	return false
 }
 
+// Kimi 上游主机名：企业版 api.moonshot.cn，个人版 api.kimi.com / api.kimi.ai
+var kimiUpstreamHosts = []string{"api.moonshot.cn", "api.kimi.com", "api.kimi.ai"}
+
+// isKimiUpstreamURL 判断上游地址的主机名是否为 Kimi（仅做主机名精确匹配）
+func isKimiUpstreamURL(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return false
+	}
+	for _, h := range kimiUpstreamHosts {
+		if strings.EqualFold(host, h) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasKimiUpstream 判断分组上游是否包含 Kimi/月之暗面
+// 企业版：api.moonshot.cn（sk-admin Key）；个人版：api.kimi.com / api.kimi.ai（会员 Key）
+func (g *Group) HasKimiUpstream() bool {
+	if len(g.Upstreams) == 0 {
+		return false
+	}
+	var defs []struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(g.Upstreams, &defs); err != nil {
+		return false
+	}
+	for _, def := range defs {
+		if def.URL != "" && isKimiUpstreamURL(def.URL) {
+			return true
+		}
+	}
+	return false
+}
+
 // ShouldQueryRemains 判断是否应该查询订阅余量
-// 仅对启用余量查询且上游为 MiniMax（api.minimaxi.com）的分组生效
+// 仅对启用余量查询且上游为 MiniMax（api.minimaxi.com）或 Kimi 的分组生效
 func (g *Group) ShouldQueryRemains() bool {
 	if !g.EnableRemainsQuery {
 		return false
 	}
-	return g.HasMiniMaxUpstream()
+	return g.HasMiniMaxUpstream() || g.HasKimiUpstream()
 }
 
 // APIKey 对应 api_keys 表

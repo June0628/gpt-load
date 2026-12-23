@@ -10,7 +10,7 @@ import type {
 import { appState } from "@/utils/app-state";
 import { copy } from "@/utils/clipboard";
 import { getGroupDisplayName, maskProxyKeys } from "@/utils/display";
-import { isRemainsQueryEnabled } from "@/utils/upstream";
+import { isRemainsQueryEnabled, hasKimiUpstream } from "@/utils/upstream";
 import {
   ChevronDown,
   CopyOutline,
@@ -166,8 +166,10 @@ const isAggregateGroup = computed(() => {
 
 // 是否开启余额/余量查询（用于汇总信息展示）
 const balanceQueryEnabled = computed(() => !!props.group?.balance_query_config?.enabled);
-// 余量模式：MiniMax 上游开启余量查询时，后端实际返回的是余量百分比
+// 余量模式：MiniMax/Kimi 上游开启余量查询时，后端实际返回的是余量百分比
 const remainsMode = computed(() => isRemainsQueryEnabled(props.group));
+// 余量模式是否为 Kimi 月度配额（否则为 MiniMax 5小时/周窗口）
+const remainsIsKimi = computed(() => remainsMode.value && hasKimiUpstream(props.group?.upstreams));
 const anyQueryEnabled = computed(() => balanceQueryEnabled.value || remainsMode.value);
 
 // 计算有效子分组数（weight > 0 且有可用密钥）
@@ -569,7 +571,13 @@ onMounted(() => {
                             {{ group.balance_info.total_balance || "N/A" }}
                           </n-gradient-text>
                         </template>
-                        {{ remainsMode ? t("keys.averageRemains") : t("keys.totalBalance") }}
+                        {{
+                          remainsMode
+                            ? remainsIsKimi
+                              ? t("keys.averageRemainsMonthly")
+                              : t("keys.averageRemains")
+                            : t("keys.totalBalance")
+                        }}
                       </n-tooltip>
                       <n-divider vertical />
                       <n-tooltip trigger="hover">
@@ -578,7 +586,13 @@ onMounted(() => {
                             {{ group.balance_info.total_used || "N/A" }}
                           </n-gradient-text>
                         </template>
-                        {{ remainsMode ? t("keys.averageUsed") : t("keys.totalUsed") }}
+                        {{
+                          remainsMode
+                            ? remainsIsKimi
+                              ? t("keys.averageUsedMonthly")
+                              : t("keys.averageUsed")
+                            : t("keys.totalUsed")
+                        }}
                       </n-tooltip>
                       <n-divider vertical />
                       <n-tooltip trigger="hover">
@@ -593,14 +607,14 @@ onMounted(() => {
                         </template>
                         {{ t("keys.balanceQuerySuccess") }}
                       </n-tooltip>
-                      <!-- 周窗口余量（MiniMax 订阅） -->
+                      <!-- 第二个额度窗口：MiniMax 为周窗口，Kimi 个人版为 5 小时窗口 -->
                       <div
                         v-if="remainsMode && group.balance_info.weekly_total"
                         class="balance-weekly"
                       >
-                        {{ t("keys.weeklyRemains") }}
+                        {{ remainsIsKimi ? t("keys.intervalRemains") : t("keys.weeklyRemains") }}
                         {{ group.balance_info.weekly_total }} ·
-                        {{ t("keys.weeklyUsed") }}
+                        {{ remainsIsKimi ? t("keys.intervalUsed") : t("keys.weeklyUsed") }}
                         {{ group.balance_info.weekly_used || "N/A" }}
                       </div>
                     </div>

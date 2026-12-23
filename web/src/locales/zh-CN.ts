@@ -128,6 +128,7 @@ export default {
     channelTypeChanged: "渠道类型已变更，子分组配置已清空",
     duplicateSubGroup: "不能重复选择同一个子分组",
     weightZeroTip: "权重为0表示暂时禁用该子分组",
+    enabled: "已启用",
     disabled: "已禁用",
     groupNamePlaceholder: "例如：openai-pool",
     displayNamePlaceholder: "例如：OpenAI 聚合池",
@@ -424,7 +425,7 @@ export default {
     balanceHistoryTitle: "余额历史记录 - {key}",
     balanceHistoryQueriedAt: "查询时间",
     balanceHistoryEmpty: "暂无余额历史记录",
-    // 订阅余量查询相关（MiniMax）
+    // 订阅余量查询相关（MiniMax / Kimi）
     remainsInfo: "余量汇总",
     averageRemains: "平均余量(5小时)",
     averageUsed: "平均已用(5小时)",
@@ -432,18 +433,35 @@ export default {
     intervalUsed: "5小时已用",
     weeklyRemains: "周余量",
     weeklyUsed: "周已用",
+    monthlyRemains: "月度余量",
+    monthlyUsed: "月度已用",
+    averageRemainsMonthly: "平均余量(月度)",
+    averageUsedMonthly: "平均已用(月度)",
     noRemainsInfo: "暂无余量信息",
     remainsQueryConfig: "余量查询配置",
     remainsQueryConfigTooltip:
-      "配置是否定期查询 MiniMax 订阅 Key 的剩余用量（仅上游为 api.minimaxi.com 的分组可用）",
+      "配置是否定期查询订阅 Key 的剩余用量（MiniMax：5小时/周窗口额度；Kimi 个人版：5小时窗口/月额度；Kimi 企业版：月度 token 配额）。仅上游为 api.minimaxi.com、api.kimi.com、api.kimi.ai 或 api.moonshot.cn 的分组可用",
     remainsQueryEnabled: "启用余量查询",
     remainsQueryEnabledTooltip:
-      "启用后，系统会定期调用 MiniMax 订阅余量接口，查询每个 Key 当前周期的剩余用量",
+      "启用后，系统会定期调用平台余量/用量接口，查询每个 Key 当前周期的剩余用量",
     remainsQueryEnabledDescription:
-      "启用后系统会在验证密钥时自动查询订阅余量（当前周期已用/剩余百分比）",
+      "启用后系统会在验证密钥时自动查询订阅余量（MiniMax：5小时/周窗口；Kimi 个人版：5小时窗口/月额度；Kimi 企业版：月度 token 用量）",
+    balanceQueryBlockedByRemains:
+      "已启用余量查询，余额查询与余量查询不能同时开启；如需查询余额，请先关闭余量查询",
+    remainsQueryBlockedByBalance:
+      "已启用余额查询，余量查询与余额查询不能同时开启；如需查询余量，请先关闭余额查询",
     queryRemains: "立即查询余量",
     remainsQueryStarted: "余量查询已启动，请稍后刷新查看结果",
     remainsHistoryTitle: "余量历史记录 - {key}",
+    // Kimi 余量查询专属配置
+    kimiAdminKey: "Kimi Key",
+    kimiAdminKeyTooltip:
+      "企业版（api.moonshot.cn）用 sk-admin-* Key，在「控制台 → 组织管理 → Admin API Keys」创建，需企业认证 + billing:read 权限；个人版（api.kimi.com / api.kimi.ai）用 sk-kimi-* Key",
+    kimiAdminKeyConfigured: "已配置：{key}，留空保持不变",
+    kimiAdminKeyDescription: "加密存储，仅用于查询用量，不会泄露明文",
+    kimiQuota: "月度总配额（token）",
+    kimiQuotaTooltip: "组织月度 token 总配额，余量 = 总配额 - 本月已用 token（输入+输出）",
+    kimiQuotaDescription: "按自然月（北京时间）统计已用 token，超出配额后余量显示为 0%",
     // 密钥失效配置
     keyExpirationConfig: "密钥失效配置",
     keyExpirationConfigTooltip: "配置密钥的失效策略，控制密钥何时变得不可用",

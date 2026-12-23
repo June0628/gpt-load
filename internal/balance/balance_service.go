@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gpt-load/internal/encryption"
 	"gpt-load/internal/models"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -29,9 +33,56 @@ var serviceHTTPClient *http.Client
 // minimaxRemainsURL MiniMax 订阅余量查询接口地址（测试时可覆盖）
 var minimaxRemainsURL = "https://api.minimax.cn/backend/account/token_plan/remains_percent"
 
+// kimiUsageURL Kimi（月之暗面）Admin API 用量聚合接口地址（测试时可覆盖）
+var kimiUsageURL = "https://api.moonshot.cn/v1/admin/organizations/usage/completions"
+
+// balanceEncryptionSvc 用于解密分组内加密存储的 Kimi Admin Key（由 NewBalanceService 注入，可为 nil）
+var balanceEncryptionSvc encryption.Service
+
+// Kimi 用量查询结果缓存：Kimi 用量为组织级数据，分组内多个 Key 触发查询时共享一次 HTTP 请求
+var (
+	kimiRemainsCacheMu sync.Mutex
+	kimiRemainsCache   = make(map[uint]*kimiRemainsCacheEntry)
+)
+
+type kimiRemainsCacheEntry struct {
+	info *BalanceInfo
+	at   time.Time
+}
+
+const (
+	kimiSuccessCacheTTL = 5 * time.Minute
+	kimiFailureCacheTTL = 1 * time.Minute
+)
+
+func getKimiRemainsCache(groupID uint) (*BalanceInfo, bool) {
+	kimiRemainsCacheMu.Lock()
+	defer kimiRemainsCacheMu.Unlock()
+	entry, ok := kimiRemainsCache[groupID]
+	if !ok {
+		return nil, false
+	}
+	ttl := kimiSuccessCacheTTL
+	if !entry.info.Success {
+		ttl = kimiFailureCacheTTL
+	}
+	if time.Since(entry.at) > ttl {
+		delete(kimiRemainsCache, groupID)
+		return nil, false
+	}
+	return entry.info, true
+}
+
+func setKimiRemainsCache(groupID uint, info *BalanceInfo) {
+	kimiRemainsCacheMu.Lock()
+	defer kimiRemainsCacheMu.Unlock()
+	kimiRemainsCache[groupID] = &kimiRemainsCacheEntry{info: info, at: time.Now()}
+}
+
 // NewBalanceService 创建新的余额查询服务
 // 使用自定义 HTTP Client，支持连接池复用和超时设置
-func NewBalanceService() *BalanceService {
+// encryptionSvc 用于解密 Kimi Admin Key，可为 nil（此时直接使用数据库中的原始值）
+func NewBalanceService(encryptionSvc encryption.Service) *BalanceService {
 	transport := &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 30,
@@ -41,6 +92,7 @@ func NewBalanceService() *BalanceService {
 		Timeout:   30 * time.Second,
 		Transport: transport,
 	}
+	balanceEncryptionSvc = encryptionSvc
 	return &BalanceService{}
 }
 
@@ -115,6 +167,38 @@ func (s *BalanceService) QueryBalance(ctx context.Context, group *models.Group, 
 	// MiniMax 订阅余量查询：分组开启余量查询且上游为 MiniMax 时，走订阅余量接口
 	if selectedHost == "api.minimaxi.com" && group.EnableRemainsQuery {
 		return handleMiniMaxRemainsBalance(ctx, selectedURL, apiKey.KeyValue, group.BalanceQueryPath)
+	}
+
+	// Kimi（月之暗面）用量余量查询：使用分组配置的 Key 查询组织/订阅级用量（带短时缓存）
+	// 企业版：api.moonshot.cn + sk-admin Key；个人版：api.kimi.com / api.kimi.ai + sk-kimi Key
+	if isKimiUpstreamHost(selectedHost) && group.EnableRemainsQuery {
+		if cached, ok := getKimiRemainsCache(group.ID); ok {
+			return cached, nil
+		}
+		adminKey := group.KimiAdminKey
+		if balanceEncryptionSvc != nil && adminKey != "" {
+			decrypted, err := balanceEncryptionSvc.Decrypt(adminKey)
+			if err != nil {
+				return &BalanceInfo{
+					Success:      false,
+					ErrorMessage: "Kimi Key 解密失败，请在分组设置中重新填写",
+				}, nil
+			}
+			adminKey = decrypted
+		}
+		// 版本按上游地址区分：优先取个人版上游（api.kimi.com / api.kimi.ai），否则使用已选中的上游
+		kimiURL := selectedURL
+		for _, u := range upstreamURLs {
+			if isKimiCodingUpstreamURL(u) {
+				kimiURL = u
+				break
+			}
+		}
+		info, err := handleKimiRemainsBalance(ctx, kimiURL, adminKey, group.KimiQuotaTotalTokens)
+		if err == nil && info != nil {
+			setKimiRemainsCache(group.ID, info)
+		}
+		return info, err
 	}
 
 	// 查找对应的处理器，未匹配到专用处理器时使用默认处理器
@@ -689,6 +773,325 @@ func parsePercent(s string) (float64, bool) {
 		return 0, false
 	}
 	return v, true
+}
+
+// kimiAdminUpstreamHost Kimi 企业版上游主机名（开放平台）
+const kimiAdminUpstreamHost = "api.moonshot.cn"
+
+// kimiCodingUpstreamHosts Kimi 个人版（Kimi Code 会员）上游主机名
+var kimiCodingUpstreamHosts = []string{"api.kimi.com", "api.kimi.ai"}
+
+// isKimiUpstreamHost 判断上游 host 是否为 Kimi
+// 企业版 api.moonshot.cn；个人版 api.kimi.com / api.kimi.ai
+func isKimiUpstreamHost(host string) bool {
+	return host == kimiAdminUpstreamHost || isKimiCodingUpstreamHost(host)
+}
+
+// isKimiCodingUpstreamHost 判断上游 host 是否为 Kimi 个人版（Kimi Code 会员）
+func isKimiCodingUpstreamHost(host string) bool {
+	for _, h := range kimiCodingUpstreamHosts {
+		if strings.EqualFold(host, h) {
+			return true
+		}
+	}
+	return false
+}
+
+// handleKimiRemainsBalance Kimi（月之暗面）用量余量查询
+// 按上游地址区分版本：
+//   - 个人版：上游为 api.kimi.com / api.kimi.ai，使用会员 Key 查询订阅额度（5 小时窗口 + 月额度）
+//   - 企业版：上游为 api.moonshot.cn，使用 sk-admin-* Key 查询组织用量，结合月度 token 配额计算余量
+//
+// 文档参考（企业版）：https://platform.kimi.com/docs/admin-api/usage
+func handleKimiRemainsBalance(ctx context.Context, baseURL string, key string, quotaTokens int64) (*BalanceInfo, error) {
+	if key == "" {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: "未配置 Kimi Key（企业版为 sk-admin-* Key，个人版为 Kimi Code 会员 Key）",
+		}, nil
+	}
+
+	if isKimiCodingUpstreamURL(baseURL) {
+		return handleKimiCodingUsage(ctx, key)
+	}
+
+	// 企业版：Admin API Key 固定以 sk-admin 开头，其他前缀（如普通推理 Key）提前报错
+	if !strings.HasPrefix(key, "sk-admin") {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: "企业版 Kimi Key 格式不正确，应以 sk-admin 开头",
+		}, nil
+	}
+	if quotaTokens <= 0 {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: "未配置 Kimi 月度总配额（token）",
+		}, nil
+	}
+	return handleKimiAdminUsage(ctx, key, quotaTokens)
+}
+
+// isKimiCodingUpstreamURL 判断上游地址的主机名是否为 Kimi 个人版
+func isKimiCodingUpstreamURL(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	return host != "" && isKimiCodingUpstreamHost(host)
+}
+
+// handleKimiAdminUsage 企业版：Admin API 用量聚合接口
+func handleKimiAdminUsage(ctx context.Context, adminKey string, quotaTokens int64) (*BalanceInfo, error) {
+	// 时间窗口：本自然月（Asia/Shanghai）1 号 00:00 至当前时间
+	loc, locErr := time.LoadLocation("Asia/Shanghai")
+	if locErr != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	now := time.Now().In(loc)
+	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+
+	var usedTokens int64
+	var cursor string
+	// 游标分页，最多 20 页（每页 1000 行）防止翻页失控
+	for page := 0; page < 20; page++ {
+		q := url.Values{}
+		q.Set("start", strconv.FormatInt(startOfMonth.UnixMilli(), 10))
+		q.Set("end", strconv.FormatInt(now.UnixMilli(), 10))
+		q.Set("granularity", "1d")
+		q.Set("limit", "1000")
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+
+		var result struct {
+			Data []struct {
+				PromptTokens     int64 `json:"prompt_tokens"`
+				CompletionTokens int64 `json:"completion_tokens"`
+				RequestCount     int64 `json:"request_count"`
+			} `json:"data"`
+			HasMore bool   `json:"has_more"`
+			Next    string `json:"next"`
+		}
+		if failure := fetchBalance(ctx, balanceRequest{
+			// Admin API 固定在 api.moonshot.cn 域名
+			URL:     kimiUsageURL + "?" + q.Encode(),
+			Headers: map[string]string{"Authorization": "Bearer " + adminKey},
+			StatusMessages: map[int]string{
+				http.StatusUnauthorized:    "Kimi Admin Key 无效 (401)",
+				http.StatusForbidden:       "Kimi Admin Key 缺少 billing:read 权限 (403)",
+				http.StatusTooManyRequests: "Kimi Admin API 限流，请稍后重试 (429)",
+			},
+		}, &result); failure != nil {
+			return failure, nil
+		}
+
+		for _, row := range result.Data {
+			// 总 token 数 = 输入 + 输出（cached_tokens 是 prompt 的优惠子集，不再累加）
+			usedTokens += row.PromptTokens + row.CompletionTokens
+		}
+
+		if !result.HasMore || result.Next == "" {
+			break
+		}
+		cursor = result.Next
+	}
+
+	usedPercent := float64(usedTokens) / float64(quotaTokens) * 100
+	remainsPercent := 100 - usedPercent
+	if remainsPercent < 0 {
+		remainsPercent = 0
+	}
+
+	status := "normal"
+	if usedPercent >= 100 {
+		status = "exhausted"
+	}
+
+	logrus.WithFields(logrus.Fields{
+		"used_tokens": usedTokens,
+		"quota":       quotaTokens,
+	}).Debug("Kimi remains queried")
+
+	return &BalanceInfo{
+		Success:      true,
+		BalanceTotal: fmt.Sprintf("%.1f%%", remainsPercent),
+		BalanceUsed:  fmt.Sprintf("%.1f%%", usedPercent),
+		Status:       status,
+	}, nil
+}
+
+// kimiCodingUsageURL 个人版 Kimi Code 订阅额度接口地址（测试时可覆盖）
+var kimiCodingUsageURL = "https://api.kimi.com/coding/v1/usages"
+
+// kimiRatio 订阅额度接口的已用比例，取值 0–1；接口可能以数字或字符串返回
+type kimiRatio float64
+
+// UnmarshalJSON 兼容数字与字符串两种写法
+func (r *kimiRatio) UnmarshalJSON(data []byte) error {
+	var f float64
+	if err := json.Unmarshal(data, &f); err == nil {
+		*r = kimiRatio(f)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil {
+		return err
+	}
+	*r = kimiRatio(f)
+	return nil
+}
+
+// kimiCodingUsageEntry 单个额度窗口的用量
+type kimiCodingUsageEntry struct {
+	UsedRatio *kimiRatio `json:"used_ratio"`
+	ResetTime string     `json:"reset_time"`
+}
+
+// usedPercent 返回该窗口的已用百分比；比例缺失或不在 0–1 范围内时视为无效
+func (e *kimiCodingUsageEntry) usedPercent() (float64, bool) {
+	if e == nil || e.UsedRatio == nil {
+		return 0, false
+	}
+	v := float64(*e.UsedRatio)
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+		return 0, false
+	}
+	return v * 100, true
+}
+
+// kimiCodingUsageResponse 个人版订阅额度接口响应
+//
+//	{
+//	  "usages": {
+//	    "limit_5h":          { "used_ratio": 0.3,  "reset_time": "2026-09-11T18:00:00Z" },
+//	    "limit_7d":          { "used_ratio": 0.2,  "reset_time": "..." },  // 仅老套餐返回
+//	    "limit_month_total": { "used_ratio": 0.4,  "reset_time": "..." },
+//	    "limit_month_code":  { "used_ratio": 0.25, "reset_time": "..." }   // 月额度中编程功能占用的部分
+//	  },
+//	  "boosterWallet": null
+//	}
+//
+// used_ratio 为 0–1 的已用比例。接口无公开文档，结构以官方客户端（MoonshotAI/kimi-code）的解析为准。
+// 注意：旧结构（usage / limits[].detail）中的 limit/used/remaining 以「字符串」返回（百分比数值），
+// 必须使用兼容数字/字符串的 kimiRatio 类型，否则整个响应解析会失败。
+type kimiCodingUsageResponse struct {
+	Usages struct {
+		Limit5h         *kimiCodingUsageEntry `json:"limit_5h"`
+		LimitMonthTotal *kimiCodingUsageEntry `json:"limit_month_total"`
+		LimitMonthCode  *kimiCodingUsageEntry `json:"limit_month_code"`
+	} `json:"usages"`
+	// 旧结构：limits[].detail 以「上限 / 已用 / 剩余」百分比字符串表示 5 小时窗口
+	Limits []struct {
+		Detail *struct {
+			Limit     *kimiRatio `json:"limit"`
+			Used      *kimiRatio `json:"used"`
+			Remaining *kimiRatio `json:"remaining"`
+		} `json:"detail"`
+	} `json:"limits"`
+	// 旧结构：usage（单数）以「上限 / 已用 / 剩余」百分比字符串表示周（7 天）窗口
+	Usage struct {
+		Limit     *kimiRatio `json:"limit"`
+		Used      *kimiRatio `json:"used"`
+		Remaining *kimiRatio `json:"remaining"`
+	} `json:"usage"`
+}
+
+// handleKimiCodingUsage 个人版：Kimi Code 订阅额度接口
+// 月额度展示在余额/已用两列，5 小时窗口展示在周窗口两列；任一用尽时状态为 exhausted。
+func handleKimiCodingUsage(ctx context.Context, apiKey string) (*BalanceInfo, error) {
+	var raw json.RawMessage
+	if failure := fetchBalance(ctx, balanceRequest{
+		URL: kimiCodingUsageURL,
+		Headers: map[string]string{
+			"Authorization": "Bearer " + apiKey,
+			"Accept":        "application/json",
+		},
+		StatusMessages: map[int]string{
+			http.StatusUnauthorized:    "Kimi Key 无效 (401)",
+			http.StatusForbidden:       "Kimi Key 无用量查询权限 (403)",
+			http.StatusTooManyRequests: "Kimi 用量接口限流，请稍后重试 (429)",
+		},
+	}, &raw); failure != nil {
+		return failure, nil
+	}
+
+	// 记录原始响应（接口无公开文档，便于核对实际结构）
+	logrus.WithField("raw_response", truncateForLog(string(raw), 2000)).Debug("Kimi coding usage response")
+
+	var result kimiCodingUsageResponse
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: fmt.Sprintf("用量响应解析失败：%v。原始响应：%s", err, truncateForLog(string(raw), 300)),
+		}, nil
+	}
+
+	// 月额度：优先月总额度，缺失时退回月度编程额度
+	monthlyUsed, hasMonthly := result.Usages.LimitMonthTotal.usedPercent()
+	if !hasMonthly {
+		monthlyUsed, hasMonthly = result.Usages.LimitMonthCode.usedPercent()
+	}
+
+	// 5 小时窗口：优先 used_ratio，其次旧结构的「上限 / 剩余」（百分比字符串）
+	fiveHourUsed, hasFiveHour := result.Usages.Limit5h.usedPercent()
+	if !hasFiveHour {
+		for _, item := range result.Limits {
+			if item.Detail == nil || item.Detail.Limit == nil || item.Detail.Remaining == nil {
+				continue
+			}
+			limit, remaining := float64(*item.Detail.Limit), float64(*item.Detail.Remaining)
+			if limit <= 0 || remaining < 0 || remaining > limit {
+				continue
+			}
+			fiveHourUsed, hasFiveHour = (limit-remaining)/limit*100, true
+			break
+		}
+	}
+
+	if !hasMonthly && !hasFiveHour {
+		return &BalanceInfo{
+			Success:      false,
+			ErrorMessage: "未在额度响应中找到可识别的额度窗口（usages.limit_5h / usages.limit_month_total）。原始响应：" + truncateForLog(string(raw), 500),
+		}, nil
+	}
+
+	info := &BalanceInfo{Success: true, Status: "normal"}
+	if hasMonthly {
+		info.BalanceTotal = formatKimiPercent(100 - monthlyUsed)
+		info.BalanceUsed = formatKimiPercent(monthlyUsed)
+		if monthlyUsed >= 100 {
+			info.Status = "exhausted"
+		}
+	} else {
+		info.BalanceTotal = "N/A"
+		info.BalanceUsed = "N/A"
+	}
+	if hasFiveHour {
+		info.WeeklyBalanceTotal = formatKimiPercent(100 - fiveHourUsed)
+		info.WeeklyBalanceUsed = formatKimiPercent(fiveHourUsed)
+		if fiveHourUsed >= 100 {
+			info.Status = "exhausted"
+		}
+	}
+	return info, nil
+}
+
+// formatKimiPercent 将百分比格式化为一位小数的字符串
+func formatKimiPercent(v float64) string {
+	return fmt.Sprintf("%.1f%%", v)
+}
+
+// truncateForLog 截断过长的字符串用于日志/错误信息展示
+func truncateForLog(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "...(truncated)"
 }
 
 // handleSparkBalance 讯飞星火余额查询

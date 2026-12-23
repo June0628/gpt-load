@@ -120,11 +120,13 @@ func (s *CronChecker) forEachGroup(actionName string, useBalanceTimestamp bool, 
 		group := &groups[i]
 		group.EffectiveConfig = s.SettingsManager.GetEffectiveConfig(group.Config)
 
-		// 余额查询使用独立间隔配置
+		// 余额/余量查询使用独立间隔配置（分组配置优先，其次全局配置）
 		var interval time.Duration
 		if useBalanceTimestamp {
-			// 优先使用分组级别的余额查询间隔，其次使用全局配置
 			intervalMinutes := group.EffectiveConfig.BalanceQueryIntervalMinutes
+			if group.ShouldQueryRemains() {
+				intervalMinutes = group.EffectiveConfig.RemainsQueryIntervalMinutes
+			}
 			if intervalMinutes <= 0 {
 				intervalMinutes = group.EffectiveConfig.KeyValidationIntervalMinutes
 			}

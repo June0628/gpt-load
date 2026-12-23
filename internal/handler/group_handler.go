@@ -45,25 +45,27 @@ func (s *Server) handleGroupError(c *gin.Context, err error) bool {
 
 // GroupCreateRequest 定义创建分组的请求参数。
 type GroupCreateRequest struct {
-	Name                string                     `json:"name"`
-	DisplayName         string                     `json:"display_name"`
-	Description         string                     `json:"description"`
-	GroupType           string                     `json:"group_type"` // 'standard' or 'aggregate'
-	Upstreams           json.RawMessage            `json:"upstreams"`
-	ChannelType         string                     `json:"channel_type"`
-	Sort                int                        `json:"sort"`
-	TestModel           string                     `json:"test_model"`
-	ValidationEndpoint  string                     `json:"validation_endpoint"`
-	ParamOverrides      map[string]any             `json:"param_overrides"`
-	ModelRedirectRules  map[string]string          `json:"model_redirect_rules"`
-	ModelRedirectStrict bool                       `json:"model_redirect_strict"`
-	Config              map[string]any             `json:"config"`
-	HeaderRules         []models.HeaderRule        `json:"header_rules"`
-	ProxyKeys           string                     `json:"proxy_keys"`
-	BalanceQueryConfig  *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
-	RemainsQueryConfig  *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
-	KeyNeverExpires     bool                       `json:"key_never_expires"`
-	DailyRequestLimit   int                        `json:"daily_request_limit"`
+	Name                 string                     `json:"name"`
+	DisplayName          string                     `json:"display_name"`
+	Description          string                     `json:"description"`
+	GroupType            string                     `json:"group_type"` // 'standard' or 'aggregate'
+	Upstreams            json.RawMessage            `json:"upstreams"`
+	ChannelType          string                     `json:"channel_type"`
+	Sort                 int                        `json:"sort"`
+	TestModel            string                     `json:"test_model"`
+	ValidationEndpoint   string                     `json:"validation_endpoint"`
+	ParamOverrides       map[string]any             `json:"param_overrides"`
+	ModelRedirectRules   map[string]string          `json:"model_redirect_rules"`
+	ModelRedirectStrict  bool                       `json:"model_redirect_strict"`
+	Config               map[string]any             `json:"config"`
+	HeaderRules          []models.HeaderRule        `json:"header_rules"`
+	ProxyKeys            string                     `json:"proxy_keys"`
+	BalanceQueryConfig   *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
+	RemainsQueryConfig   *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
+	KimiAdminKey         string                     `json:"kimi_admin_key,omitempty"`
+	KimiQuotaTotalTokens int64                      `json:"kimi_quota_total_tokens"`
+	KeyNeverExpires      bool                       `json:"key_never_expires"`
+	DailyRequestLimit    int                        `json:"daily_request_limit"`
 }
 
 // CreateGroup 处理创建新分组。
@@ -106,6 +108,9 @@ func (s *Server) CreateGroup(c *gin.Context) {
 		}
 	}
 
+	params.KimiAdminKey = req.KimiAdminKey
+	params.KimiQuotaTotalTokens = req.KimiQuotaTotalTokens
+
 	group, err := s.GroupService.CreateGroup(c.Request.Context(), params)
 	if s.handleGroupError(c, err) {
 		return
@@ -142,25 +147,27 @@ type RemainsQueryConfigRequest struct {
 
 // GroupUpdateRequest 定义更新分组的请求参数，使用独立结构体避免零值被 GORM Update 忽略。
 type GroupUpdateRequest struct {
-	Name                *string                    `json:"name,omitempty"`
-	DisplayName         *string                    `json:"display_name,omitempty"`
-	Description         *string                    `json:"description,omitempty"`
-	GroupType           *string                    `json:"group_type,omitempty"`
-	Upstreams           json.RawMessage            `json:"upstreams"`
-	ChannelType         *string                    `json:"channel_type,omitempty"`
-	Sort                *int                       `json:"sort"`
-	TestModel           string                     `json:"test_model"`
-	ValidationEndpoint  *string                    `json:"validation_endpoint,omitempty"`
-	ParamOverrides      map[string]any             `json:"param_overrides"`
-	ModelRedirectRules  map[string]string          `json:"model_redirect_rules"`
-	ModelRedirectStrict *bool                      `json:"model_redirect_strict"`
-	Config              map[string]any             `json:"config"`
-	HeaderRules         []models.HeaderRule        `json:"header_rules"`
-	ProxyKeys           *string                    `json:"proxy_keys,omitempty"`
-	BalanceQueryConfig  *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
-	RemainsQueryConfig  *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
-	KeyNeverExpires     *bool                      `json:"key_never_expires,omitempty"`
-	DailyRequestLimit   *int                       `json:"daily_request_limit,omitempty"`
+	Name                 *string                    `json:"name,omitempty"`
+	DisplayName          *string                    `json:"display_name,omitempty"`
+	Description          *string                    `json:"description,omitempty"`
+	GroupType            *string                    `json:"group_type,omitempty"`
+	Upstreams            json.RawMessage            `json:"upstreams"`
+	ChannelType          *string                    `json:"channel_type,omitempty"`
+	Sort                 *int                       `json:"sort"`
+	TestModel            string                     `json:"test_model"`
+	ValidationEndpoint   *string                    `json:"validation_endpoint,omitempty"`
+	ParamOverrides       map[string]any             `json:"param_overrides"`
+	ModelRedirectRules   map[string]string          `json:"model_redirect_rules"`
+	ModelRedirectStrict  *bool                      `json:"model_redirect_strict"`
+	Config               map[string]any             `json:"config"`
+	HeaderRules          []models.HeaderRule        `json:"header_rules"`
+	ProxyKeys            *string                    `json:"proxy_keys,omitempty"`
+	BalanceQueryConfig   *BalanceQueryConfigRequest `json:"balance_query_config,omitempty"`
+	RemainsQueryConfig   *RemainsQueryConfigRequest `json:"remains_query_config,omitempty"`
+	KimiAdminKey         *string                    `json:"kimi_admin_key,omitempty"`
+	KimiQuotaTotalTokens *int64                     `json:"kimi_quota_total_tokens"`
+	KeyNeverExpires      *bool                      `json:"key_never_expires,omitempty"`
+	DailyRequestLimit    *int                       `json:"daily_request_limit,omitempty"`
 }
 
 type GroupReorderItemRequest struct {
@@ -249,6 +256,9 @@ func (s *Server) UpdateGroup(c *gin.Context) {
 		}
 	}
 
+	params.KimiAdminKey = req.KimiAdminKey
+	params.KimiQuotaTotalTokens = req.KimiQuotaTotalTokens
+
 	// 添加密钥失效配置参数
 	params.KeyNeverExpires = req.KeyNeverExpires
 	params.DailyRequestLimit = req.DailyRequestLimit
@@ -314,31 +324,34 @@ type GroupBalanceInfoResponse struct {
 
 // GroupResponse 定义分组响应的结构，排除敏感或大型字段。
 type GroupResponse struct {
-	ID                  uint                        `json:"id"`
-	Name                string                      `json:"name"`
-	Endpoint            string                      `json:"endpoint"`
-	DisplayName         string                      `json:"display_name"`
-	Description         string                      `json:"description"`
-	GroupType           string                      `json:"group_type"`
-	Upstreams           datatypes.JSON              `json:"upstreams"`
-	ChannelType         string                      `json:"channel_type"`
-	Sort                int                         `json:"sort"`
-	TestModel           string                      `json:"test_model"`
-	ValidationEndpoint  string                      `json:"validation_endpoint"`
-	ParamOverrides      datatypes.JSONMap           `json:"param_overrides"`
-	ModelRedirectRules  datatypes.JSONMap           `json:"model_redirect_rules"`
-	ModelRedirectStrict bool                        `json:"model_redirect_strict"`
-	Config              datatypes.JSONMap           `json:"config"`
-	HeaderRules         []models.HeaderRule         `json:"header_rules"`
-	ProxyKeys           string                      `json:"proxy_keys"`
-	BalanceQueryConfig  *BalanceQueryConfigResponse `json:"balance_query_config"`
-	RemainsQueryConfig  *RemainsQueryConfigResponse `json:"remains_query_config"`
-	BalanceInfo         *GroupBalanceInfoResponse   `json:"balance_info,omitempty"`
-	KeyNeverExpires     bool                        `json:"key_never_expires"`
-	DailyRequestLimit   int                         `json:"daily_request_limit"`
-	LastValidatedAt     *time.Time                  `json:"last_validated_at"`
-	CreatedAt           time.Time                   `json:"created_at"`
-	UpdatedAt           time.Time                   `json:"updated_at"`
+	ID                   uint                        `json:"id"`
+	Name                 string                      `json:"name"`
+	Endpoint             string                      `json:"endpoint"`
+	DisplayName          string                      `json:"display_name"`
+	Description          string                      `json:"description"`
+	GroupType            string                      `json:"group_type"`
+	Upstreams            datatypes.JSON              `json:"upstreams"`
+	ChannelType          string                      `json:"channel_type"`
+	Sort                 int                         `json:"sort"`
+	TestModel            string                      `json:"test_model"`
+	ValidationEndpoint   string                      `json:"validation_endpoint"`
+	ParamOverrides       datatypes.JSONMap           `json:"param_overrides"`
+	ModelRedirectRules   datatypes.JSONMap           `json:"model_redirect_rules"`
+	ModelRedirectStrict  bool                        `json:"model_redirect_strict"`
+	Config               datatypes.JSONMap           `json:"config"`
+	HeaderRules          []models.HeaderRule         `json:"header_rules"`
+	ProxyKeys            string                      `json:"proxy_keys"`
+	BalanceQueryConfig   *BalanceQueryConfigResponse `json:"balance_query_config"`
+	RemainsQueryConfig   *RemainsQueryConfigResponse `json:"remains_query_config"`
+	KimiAdminKeySet      bool                        `json:"kimi_admin_key_set"`
+	KimiAdminKeyMasked   string                      `json:"kimi_admin_key_masked,omitempty"`
+	KimiQuotaTotalTokens int64                       `json:"kimi_quota_total_tokens"`
+	BalanceInfo          *GroupBalanceInfoResponse   `json:"balance_info,omitempty"`
+	KeyNeverExpires      bool                        `json:"key_never_expires"`
+	DailyRequestLimit    int                         `json:"daily_request_limit"`
+	LastValidatedAt      *time.Time                  `json:"last_validated_at"`
+	CreatedAt            time.Time                   `json:"created_at"`
+	UpdatedAt            time.Time                   `json:"updated_at"`
 }
 
 // aggregateGroupBalance 聚合分组下所有 API 密钥的余额信息
@@ -495,6 +508,15 @@ func (s *Server) newGroupResponse(ctx *gin.Context, group *models.Group) *GroupR
 		balanceInfo = s.aggregateGroupBalance(ctx, group)
 	}
 
+	// Kimi Admin Key 脱敏（已配置时显示前缀+掩码+后缀）
+	kimiAdminKeySet := group.KimiAdminKey != ""
+	kimiAdminKeyMasked := ""
+	if kimiAdminKeySet && s.EncryptionSvc != nil {
+		if plain, err := s.EncryptionSvc.Decrypt(group.KimiAdminKey); err == nil && plain != "" {
+			kimiAdminKeyMasked = maskSecret(plain)
+		}
+	}
+
 	return &GroupResponse{
 		ID:                  group.ID,
 		Name:                group.Name,
@@ -520,12 +542,15 @@ func (s *Server) newGroupResponse(ctx *gin.Context, group *models.Group) *GroupR
 		RemainsQueryConfig: &RemainsQueryConfigResponse{
 			Enabled: group.EnableRemainsQuery,
 		},
-		BalanceInfo:       balanceInfo,
-		KeyNeverExpires:   group.KeyNeverExpires,
-		DailyRequestLimit: group.DailyRequestLimit,
-		LastValidatedAt:   group.LastValidatedAt,
-		CreatedAt:         group.CreatedAt,
-		UpdatedAt:         group.UpdatedAt,
+		KimiAdminKeySet:      kimiAdminKeySet,
+		KimiAdminKeyMasked:   kimiAdminKeyMasked,
+		KimiQuotaTotalTokens: group.KimiQuotaTotalTokens,
+		BalanceInfo:          balanceInfo,
+		KeyNeverExpires:      group.KeyNeverExpires,
+		DailyRequestLimit:    group.DailyRequestLimit,
+		LastValidatedAt:      group.LastValidatedAt,
+		CreatedAt:            group.CreatedAt,
+		UpdatedAt:            group.UpdatedAt,
 	}
 }
 
@@ -577,6 +602,14 @@ func (s *Server) GetGroupConfigOptions(c *gin.Context) {
 	}
 
 	response.Success(c, translated)
+}
+
+// maskSecret 将密钥脱敏为 前缀+****+后缀 形式（用于展示，不返回明文）
+func maskSecret(s string) string {
+	if len(s) <= 8 {
+		return "****"
+	}
+	return s[:6] + "****" + s[len(s)-4:]
 }
 
 // inferCurrencyFromGroup 根据分组的上游 URL 推断币种

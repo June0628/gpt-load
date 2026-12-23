@@ -128,6 +128,7 @@ export default {
     channelTypeChanged: "チャンネルタイプが変更され、サブグループ設定がクリアされました",
     duplicateSubGroup: "同じサブグループを2回選択することはできません",
     weightZeroTip: "ウェイト0は一時的に無効を意味します",
+    enabled: "有効",
     disabled: "無効",
     groupNamePlaceholder: "例：openai-pool",
     displayNamePlaceholder: "例：OpenAI 集約プール",
@@ -460,7 +461,7 @@ export default {
     balanceHistoryTitle: "残高履歴 - {key}",
     balanceHistoryQueriedAt: "照会時刻",
     balanceHistoryEmpty: "残高履歴記録はありません",
-    // サブスクリプション余量照会関連（MiniMax）
+    // サブスクリプション余量照会関連（MiniMax / Kimi）
     remainsInfo: "余量サマリー",
     averageRemains: "平均5時間余量",
     averageUsed: "平均5時間使用量",
@@ -468,18 +469,36 @@ export default {
     intervalUsed: "5時間使用量",
     weeklyRemains: "週余量",
     weeklyUsed: "週使用量",
+    monthlyRemains: "月次余量",
+    monthlyUsed: "月次使用量",
+    averageRemainsMonthly: "平均月次余量",
+    averageUsedMonthly: "平均月次使用量",
     noRemainsInfo: "余量情報なし",
     remainsQueryConfig: "余量照会設定",
     remainsQueryConfigTooltip:
-      "MiniMax サブスクリプションキーの残量定期照会を有効にするかどうかを設定（アップストリームが api.minimaxi.com のグループのみ利用可能）",
+      "サブスクリプションキーの残量の定期照会を有効にするかどうかを設定（MiniMax：5時間/週ウィンドウ枠；Kimi個人版：5時間ウィンドウ/月次枠；Kimi企業版：月次トークン割当）。アップストリームが api.minimaxi.com、api.kimi.com、api.kimi.ai または api.moonshot.cn のグループのみ利用可能",
     remainsQueryEnabled: "余量照会を有効化",
     remainsQueryEnabledTooltip:
-      "有効にすると、MiniMax 余量 API を定期的に呼び出し、各キーの現在の区間の残量を照会します",
+      "有効にすると、プラットフォームの余量/使用量 API を定期的に呼び出し、各キーの現在の区間の残量を照会します",
     remainsQueryEnabledDescription:
-      "有効にすると、キー検証時にサブスクリプション余量（現在の区間の使用率/残量）を自動的に照会します",
+      "有効にすると、キー検証時にサブスクリプション余量を自動的に照会します（MiniMax：5時間/週ウィンドウ；Kimi個人版：5時間ウィンドウ/月次枠；Kimi企業版：月次トークン使用量）",
+    balanceQueryBlockedByRemains:
+      "余量照会が有効です。残高照会と余量照会は同時に有効にできません。残高を照会するには、先に余量照会を無効にしてください",
+    remainsQueryBlockedByBalance:
+      "残高照会が有効です。余量照会と残高照会は同時に有効にできません。余量を照会するには、先に残高照会を無効にしてください",
     queryRemains: "余量を今すぐ照会",
     remainsQueryStarted: "余量照会を開始しました。更新して結果を確認してください",
     remainsHistoryTitle: "余量履歴 - {key}",
+    // Kimi 余量照会の固有設定
+    kimiAdminKey: "Kimi Key",
+    kimiAdminKeyTooltip:
+      "企業版（api.moonshot.cn）は sk-admin-* Key を使用（「コンソール → 組織管理 → Admin API Keys」で作成、企業認証 + billing:read 権限が必要）。個人版（api.kimi.com / api.kimi.ai）は sk-kimi-* Key を使用",
+    kimiAdminKeyConfigured: "設定済み：{key}、空欄のままにすると保持されます",
+    kimiAdminKeyDescription: "暗号化して保存されます。使用量照会にのみ使用され、平文は漏洩しません",
+    kimiQuota: "月次総割当（トークン）",
+    kimiQuotaTooltip: "組織の月次トークン総割当。余量 = 総割当 - 今月使用トークン（入力+出力）",
+    kimiQuotaDescription:
+      "使用量は暦月（北京時間）で集計されます。割当超過後は余量が 0% と表示されます",
     // キー失効設定
     keyExpirationConfig: "キー失効設定",
     keyExpirationConfigTooltip: "キーの失効戦略を設定し、キーがいつ使用できなくなるかを制御します",

@@ -4,7 +4,7 @@ import type { APIKey, Group, KeyStatus } from "@/types/models";
 import { appState, triggerSyncOperationRefresh } from "@/utils/app-state";
 import { copy } from "@/utils/clipboard";
 import { getGroupDisplayName, maskKey } from "@/utils/display";
-import { isRemainsQueryEnabled } from "@/utils/upstream";
+import { isRemainsQueryEnabled, hasKimiUpstream, hasKimiCodingUpstream } from "@/utils/upstream";
 import {
   AddCircleOutline,
   AlertCircleOutline,
@@ -67,9 +67,17 @@ const statusOptions = [
   { label: t("keys.invalid"), value: "invalid" },
 ];
 
-// 余额/余量查询开关状态（余量查询需上游为 MiniMax 才会生效）
+// 余额/余量查询开关状态（余量查询需上游为 MiniMax 或 Kimi 才会生效）
 const balanceQueryEnabled = computed(() => !!props.selectedGroup?.balance_query_config?.enabled);
 const remainsMode = computed(() => isRemainsQueryEnabled(props.selectedGroup));
+// 余量模式是否为 Kimi 月度配额（否则为 MiniMax 5小时/周窗口）
+const remainsIsKimi = computed(
+  () => remainsMode.value && hasKimiUpstream(props.selectedGroup?.upstreams)
+);
+// Kimi 个人版：除月度额度外还有 5 小时窗口
+const remainsIsKimiCoding = computed(
+  () => remainsMode.value && hasKimiCodingUpstream(props.selectedGroup?.upstreams)
+);
 const anyQueryEnabled = computed(() => balanceQueryEnabled.value || remainsMode.value);
 
 // 更多操作下拉菜单选项
@@ -936,6 +944,8 @@ function resetPage() {
     :key-id="balanceHistoryKeyId"
     :key-display="balanceHistoryKeyDisplay"
     :remains="remainsMode"
+    :kimi="remainsIsKimi"
+    :kimi-coding="remainsIsKimiCoding"
   />
 </template>
 

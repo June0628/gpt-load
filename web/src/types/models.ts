@@ -143,6 +143,10 @@ export interface Group {
   sub_group_ids?: number[]; // 子分组 ID 列表
   balance_query_config?: BalanceQueryConfig; // 余额查询配置
   remains_query_config?: RemainsQueryConfig; // 订阅余量查询配置（仅 MiniMax 上游）
+  // Kimi（月之暗面）用量余量查询配置
+  kimi_admin_key_set?: boolean; // 是否已配置 Kimi Admin Key
+  kimi_admin_key_masked?: string; // 脱敏后的 Kimi Admin Key
+  kimi_quota_total_tokens?: number; // Kimi 月度总配额（token）
   balance_info?: GroupBalanceInfo; // 余额汇总信息
   key_never_expires?: boolean; // 密钥永不失效
   daily_request_limit?: number; // 每日请求限制（按次计算）

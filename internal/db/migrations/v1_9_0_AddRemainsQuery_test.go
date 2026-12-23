@@ -63,6 +63,8 @@ func TestV1_9_0_AddRemainsQuery(t *testing.T) {
 		column string
 	}{
 		{"groups", "enable_remains_query"},
+		{"groups", "kimi_admin_key"},
+		{"groups", "kimi_quota_total_tokens"},
 		{"api_keys", "balance_weekly_total"},
 		{"api_keys", "balance_weekly_used"},
 		{"balance_histories", "balance_weekly_total"},

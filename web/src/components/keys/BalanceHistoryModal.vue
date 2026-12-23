@@ -12,6 +12,7 @@ import {
   NPagination,
   NSpin,
   NTag,
+  type DataTableColumns,
 } from "naive-ui";
 import { computed, h, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -22,7 +23,9 @@ interface Props {
   groupName: string;
   keyId: number | null;
   keyDisplay: string;
-  remains?: boolean; // 是否展示为余量历史（MiniMax 订阅余量）
+  remains?: boolean; // 是否展示为余量历史（MiniMax / Kimi 订阅余量）
+  kimi?: boolean; // 余量历史是否为 Kimi 模式（月度额度）
+  kimiCoding?: boolean; // 是否为 Kimi 个人版（另有 5 小时窗口）
 }
 
 interface Emits {
@@ -68,6 +71,49 @@ function renderStatus(row: BalanceHistory) {
 }
 
 const columns = computed(() => {
+  if (props.remains && props.kimi) {
+    // Kimi 余量历史：月度额度；个人版另有 5 小时窗口，企业版只有月度配额
+    const kimiColumns: DataTableColumns<BalanceHistory> = [
+      {
+        title: t("keys.balanceHistoryQueriedAt"),
+        key: "queried_at",
+        render: (row: BalanceHistory) => formatDateTime(row.queried_at),
+      },
+      {
+        title: t("keys.monthlyRemains"),
+        key: "balance_total",
+        render: (row: BalanceHistory) =>
+          row.balance_total && row.balance_total !== "N/A" ? row.balance_total : "N/A",
+      },
+      {
+        title: t("keys.monthlyUsed"),
+        key: "balance_used",
+        render: (row: BalanceHistory) =>
+          row.balance_used && row.balance_used !== "N/A" ? row.balance_used : "N/A",
+      },
+    ];
+    if (props.kimiCoding) {
+      kimiColumns.push(
+        {
+          title: t("keys.intervalRemains"),
+          key: "balance_weekly_total",
+          render: (row: BalanceHistory) => row.balance_weekly_total || "N/A",
+        },
+        {
+          title: t("keys.intervalUsed"),
+          key: "balance_weekly_used",
+          render: (row: BalanceHistory) => row.balance_weekly_used || "N/A",
+        }
+      );
+    }
+    kimiColumns.push({
+      title: t("common.status"),
+      key: "status",
+      render: renderStatus,
+    });
+    return kimiColumns;
+  }
+
   if (props.remains) {
     // 余量历史：5 小时窗口 + 周窗口
     return [

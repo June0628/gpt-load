@@ -21,7 +21,7 @@ import {
 } from "naive-ui";
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { hasMiniMaxUpstream } from "@/utils/upstream";
+import { hasMiniMaxUpstream, hasKimiUpstream, hasKimiCodingUpstream } from "@/utils/upstream";
 
 interface Props {
   show: boolean;
@@ -87,6 +87,9 @@ interface GroupFormData {
   remains_query_config?: {
     enabled: boolean;
   };
+  // Kimi（月之暗面）用量余量查询配置
+  kimi_admin_key: string; // Admin Key 明文（留空表示保持不变）
+  kimi_quota_total_tokens: number; // 月度总配额（token）
   key_never_expires: boolean;
   daily_request_limit: number;
 }
@@ -121,6 +124,8 @@ const formData = reactive<GroupFormData>({
   remains_query_config: {
     enabled: false,
   },
+  kimi_admin_key: "",
+  kimi_quota_total_tokens: 0,
   key_never_expires: false,
   daily_request_limit: 0,
 });
@@ -167,6 +172,25 @@ const upstreamPlaceholder = computed(() => {
 
 // 判断上游是否包含 MiniMax（api.minimaxi.com），用于显示余量查询配置
 const isMiniMaxUpstream = computed(() => hasMiniMaxUpstream(formData.upstreams));
+
+// 判断上游是否包含 Kimi/月之暗面（api.moonshot.cn），用于显示 Kimi 余量配置
+const isKimiUpstream = computed(() => hasKimiUpstream(formData.upstreams));
+
+// 余量查询配置区块显示条件：上游为 MiniMax 或 Kimi
+const isRemainsUpstream = computed(() => isMiniMaxUpstream.value || isKimiUpstream.value);
+
+// Kimi 个人版（Kimi Code 会员）：额度由接口返回，无需填写月度配额
+const isKimiCodingUpstream = computed(() => hasKimiCodingUpstream(formData.upstreams));
+
+// Kimi Key 输入框占位符：已配置时显示脱敏后的 Key；否则按版本提示对应的前缀
+const kimiAdminKeyPlaceholder = computed(() => {
+  const masked = props.group?.kimi_admin_key_masked;
+  if (masked) {
+    return t("keys.kimiAdminKeyConfigured", { key: masked });
+  }
+  // 企业版（api.moonshot.cn）用 sk-admin，个人版（api.kimi.com/ai）用会员 Key
+  return isKimiCodingUpstream.value ? "sk-kimi-..." : "sk-admin-...";
+});
 
 const validationEndpointPlaceholder = computed(() => {
   switch (formData.channel_type) {
@@ -334,6 +358,8 @@ function resetForm() {
     remains_query_config: {
       enabled: false,
     },
+    kimi_admin_key: "",
+    kimi_quota_total_tokens: 0,
     key_never_expires: false,
     daily_request_limit: 0,
   });
@@ -382,13 +408,19 @@ function loadGroupData() {
     })),
     proxy_keys: props.group.proxy_keys || "",
     group_type: props.group.group_type || "standard",
-    balance_query_config: props.group.balance_query_config || {
-      enabled: false,
-      aggregate_balance: false,
+    // 余额查询与余量查询互斥：已开启余量查询时，余额查询按关闭处理
+    balance_query_config: {
+      enabled: props.group.remains_query_config?.enabled
+        ? false
+        : (props.group.balance_query_config?.enabled ?? false),
+      aggregate_balance: props.group.balance_query_config?.aggregate_balance ?? false,
     },
     remains_query_config: props.group.remains_query_config || {
       enabled: false,
     },
+    // Admin Key 为敏感信息，不回显明文，留空表示保持不变
+    kimi_admin_key: "",
+    kimi_quota_total_tokens: props.group.kimi_quota_total_tokens || 0,
     key_never_expires: props.group.key_never_expires || false,
     daily_request_limit: props.group.daily_request_limit || 0,
   });
@@ -581,6 +613,8 @@ async function handleSubmit() {
       proxy_keys: formData.proxy_keys,
       balance_query_config: formData.balance_query_config,
       remains_query_config: formData.remains_query_config,
+      kimi_admin_key: formData.kimi_admin_key,
+      kimi_quota_total_tokens: formData.kimi_quota_total_tokens,
       key_never_expires: formData.key_never_expires,
       daily_request_limit: formData.daily_request_limit,
     };
@@ -1239,11 +1273,16 @@ async function handleSubmit() {
                     <n-switch
                       :checked-value="true"
                       :unchecked-value="false"
+                      :disabled="!!formData.remains_query_config?.enabled"
                       :value="formData.balance_query_config?.enabled"
                       @update:value="
                         val => {
                           if (formData.balance_query_config) {
                             formData.balance_query_config.enabled = val;
+                          }
+                          // 余额查询与余量查询互斥
+                          if (val && formData.remains_query_config) {
+                            formData.remains_query_config.enabled = false;
                           }
                         }
                       "
@@ -1259,6 +1298,12 @@ async function handleSubmit() {
                   <template #feedback>
                     <div style="font-size: 12px; color: #999; margin: 4px 0">
                       {{ t("keys.balanceQueryEnabledDescription") }}
+                    </div>
+                    <div
+                      v-if="formData.remains_query_config?.enabled"
+                      style="font-size: 12px; color: #999; margin: 4px 0"
+                    >
+                      {{ t("keys.balanceQueryBlockedByRemains") }}
                     </div>
                   </template>
                 </n-form-item>
@@ -1304,9 +1349,9 @@ async function handleSubmit() {
                 </n-form-item>
               </div>
 
-              <!-- 余量查询配置（仅上游为 MiniMax 时显示） -->
+              <!-- 余量查询配置（上游为 MiniMax 或 Kimi 时显示） -->
               <div
-                v-if="formData.group_type !== 'aggregate' && isMiniMaxUpstream"
+                v-if="formData.group_type !== 'aggregate' && isRemainsUpstream"
                 class="config-section"
               >
                 <h5 class="config-title-with-tooltip">
@@ -1335,11 +1380,16 @@ async function handleSubmit() {
                     <n-switch
                       :checked-value="true"
                       :unchecked-value="false"
+                      :disabled="!!formData.balance_query_config?.enabled"
                       :value="formData.remains_query_config?.enabled"
                       @update:value="
                         val => {
                           if (formData.remains_query_config) {
                             formData.remains_query_config.enabled = val;
+                          }
+                          // 余量查询与余额查询互斥
+                          if (val && formData.balance_query_config) {
+                            formData.balance_query_config.enabled = false;
                           }
                         }
                       "
@@ -1356,8 +1406,69 @@ async function handleSubmit() {
                     <div style="font-size: 12px; color: #999; margin: 4px 0">
                       {{ t("keys.remainsQueryEnabledDescription") }}
                     </div>
+                    <div
+                      v-if="formData.balance_query_config?.enabled"
+                      style="font-size: 12px; color: #999; margin: 4px 0"
+                    >
+                      {{ t("keys.remainsQueryBlockedByBalance") }}
+                    </div>
                   </template>
                 </n-form-item>
+
+                <!-- Kimi 专属配置：Admin Key + 月度总配额 -->
+                <template v-if="isKimiUpstream && formData.remains_query_config?.enabled">
+                  <n-form-item>
+                    <template #label>
+                      <div class="form-label-with-tooltip">
+                        {{ t("keys.kimiAdminKey") }}
+                        <n-tooltip trigger="hover" placement="top">
+                          <template #trigger>
+                            <n-icon :component="HelpCircleOutline" class="help-icon" />
+                          </template>
+                          {{ t("keys.kimiAdminKeyTooltip") }}
+                        </n-tooltip>
+                      </div>
+                    </template>
+                    <n-input
+                      v-model:value="formData.kimi_admin_key"
+                      type="password"
+                      show-password-on="click"
+                      :placeholder="kimiAdminKeyPlaceholder"
+                    />
+                    <template #feedback>
+                      <div style="font-size: 12px; color: #999; margin: 4px 0">
+                        {{ t("keys.kimiAdminKeyDescription") }}
+                      </div>
+                    </template>
+                  </n-form-item>
+
+                  <!-- 月度配额仅企业版需要：个人版额度由接口返回 -->
+                  <n-form-item v-if="!isKimiCodingUpstream">
+                    <template #label>
+                      <div class="form-label-with-tooltip">
+                        {{ t("keys.kimiQuota") }}
+                        <n-tooltip trigger="hover" placement="top">
+                          <template #trigger>
+                            <n-icon :component="HelpCircleOutline" class="help-icon" />
+                          </template>
+                          {{ t("keys.kimiQuotaTooltip") }}
+                        </n-tooltip>
+                      </div>
+                    </template>
+                    <n-input-number
+                      v-model:value="formData.kimi_quota_total_tokens"
+                      :min="0"
+                      :step="1000000"
+                      placeholder="20000000"
+                      style="width: 240px"
+                    />
+                    <template #feedback>
+                      <div style="font-size: 12px; color: #999; margin: 4px 0">
+                        {{ t("keys.kimiQuotaDescription") }}
+                      </div>
+                    </template>
+                  </n-form-item>
+                </template>
               </div>
 
               <!-- 密钥失效配置 -->
@@ -1520,6 +1631,7 @@ async function handleSubmit() {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .help-icon {

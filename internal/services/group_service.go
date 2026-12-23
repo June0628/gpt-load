@@ -85,26 +85,28 @@ func NewGroupService(
 
 // GroupCreateParams 包含创建分组所需的所有字段
 type GroupCreateParams struct {
-	Name                string
-	DisplayName         string
-	Description         string
-	GroupType           string
-	Upstreams           json.RawMessage
-	ChannelType         string
-	Sort                int
-	TestModel           string
-	ValidationEndpoint  string
-	ParamOverrides      map[string]any
-	ModelRedirectRules  map[string]string
-	ModelRedirectStrict bool
-	Config              map[string]any
-	HeaderRules         []models.HeaderRule
-	ProxyKeys           string
-	SubGroups           []SubGroupInput
-	BalanceQueryConfig  *BalanceQueryConfigParams
-	RemainsQueryConfig  *RemainsQueryConfigParams
-	KeyNeverExpires     bool
-	DailyRequestLimit   int
+	Name                 string
+	DisplayName          string
+	Description          string
+	GroupType            string
+	Upstreams            json.RawMessage
+	ChannelType          string
+	Sort                 int
+	TestModel            string
+	ValidationEndpoint   string
+	ParamOverrides       map[string]any
+	ModelRedirectRules   map[string]string
+	ModelRedirectStrict  bool
+	Config               map[string]any
+	HeaderRules          []models.HeaderRule
+	ProxyKeys            string
+	SubGroups            []SubGroupInput
+	BalanceQueryConfig   *BalanceQueryConfigParams
+	RemainsQueryConfig   *RemainsQueryConfigParams
+	KimiAdminKey         string // Kimi Admin Key 明文（保存前加密），空字符串表示不设置
+	KimiQuotaTotalTokens int64  // Kimi 月度总配额（token）
+	KeyNeverExpires      bool
+	DailyRequestLimit    int
 }
 
 // BalanceQueryConfigParams 包含分组的余额查询配置
@@ -120,28 +122,30 @@ type RemainsQueryConfigParams struct {
 
 // GroupUpdateParams 包含分组的可更新字段
 type GroupUpdateParams struct {
-	Name                *string
-	DisplayName         *string
-	Description         *string
-	GroupType           *string
-	Upstreams           json.RawMessage
-	HasUpstreams        bool
-	ChannelType         *string
-	Sort                *int
-	TestModel           string
-	HasTestModel        bool
-	ValidationEndpoint  *string
-	ParamOverrides      map[string]any
-	ModelRedirectRules  map[string]string
-	ModelRedirectStrict *bool
-	Config              map[string]any
-	HeaderRules         *[]models.HeaderRule
-	ProxyKeys           *string
-	SubGroups           *[]SubGroupInput
-	BalanceQueryConfig  *BalanceQueryConfigParams
-	RemainsQueryConfig  *RemainsQueryConfigParams
-	KeyNeverExpires     *bool
-	DailyRequestLimit   *int
+	Name                 *string
+	DisplayName          *string
+	Description          *string
+	GroupType            *string
+	Upstreams            json.RawMessage
+	HasUpstreams         bool
+	ChannelType          *string
+	Sort                 *int
+	TestModel            string
+	HasTestModel         bool
+	ValidationEndpoint   *string
+	ParamOverrides       map[string]any
+	ModelRedirectRules   map[string]string
+	ModelRedirectStrict  *bool
+	Config               map[string]any
+	HeaderRules          *[]models.HeaderRule
+	ProxyKeys            *string
+	SubGroups            *[]SubGroupInput
+	BalanceQueryConfig   *BalanceQueryConfigParams
+	RemainsQueryConfig   *RemainsQueryConfigParams
+	KimiAdminKey         *string // Kimi Admin Key 明文（保存前加密），nil 或空字符串表示保持不变
+	KimiQuotaTotalTokens *int64  // Kimi 月度总配额（token）
+	KeyNeverExpires      *bool
+	DailyRequestLimit    *int
 }
 
 // GroupReorderItem 包含分组 ID 和目标排序值
@@ -276,6 +280,22 @@ func (s *GroupService) CreateGroup(ctx context.Context, params GroupCreateParams
 	if params.RemainsQueryConfig != nil {
 		group.EnableRemainsQuery = params.RemainsQueryConfig.Enabled
 	}
+
+	// 余额查询与余量查询互斥：开启余量查询后不能再开启余额查询
+	if group.EnableRemainsQuery && group.EnableBalanceQuery {
+		return nil, NewI18nError(app_errors.ErrValidation, "validation.balance_remains_conflict", nil)
+	}
+
+	// Kimi 余量查询配置：Admin Key 加密存储
+	if params.KimiAdminKey != "" {
+		encrypted, err := s.encryptionSvc.Encrypt(params.KimiAdminKey)
+		if err != nil {
+			logrus.WithError(err).Error("Failed to encrypt Kimi admin key")
+			return nil, app_errors.ErrInternalServer
+		}
+		group.KimiAdminKey = encrypted
+	}
+	group.KimiQuotaTotalTokens = params.KimiQuotaTotalTokens
 
 	// 设置密钥失效配置
 	group.KeyNeverExpires = params.KeyNeverExpires
@@ -524,6 +544,24 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id uint, params GroupUpd
 
 	if params.RemainsQueryConfig != nil {
 		group.EnableRemainsQuery = params.RemainsQueryConfig.Enabled
+	}
+
+	// 余额查询与余量查询互斥：开启余量查询后不能再开启余额查询
+	if group.EnableRemainsQuery && group.EnableBalanceQuery {
+		return nil, NewI18nError(app_errors.ErrValidation, "validation.balance_remains_conflict", nil)
+	}
+
+	// Kimi 余量查询配置：Admin Key 非空时更新（加密存储），空则保持不变
+	if params.KimiAdminKey != nil && *params.KimiAdminKey != "" {
+		encrypted, err := s.encryptionSvc.Encrypt(*params.KimiAdminKey)
+		if err != nil {
+			logrus.WithError(err).Error("Failed to encrypt Kimi admin key")
+			return nil, app_errors.ErrInternalServer
+		}
+		group.KimiAdminKey = encrypted
+	}
+	if params.KimiQuotaTotalTokens != nil {
+		group.KimiQuotaTotalTokens = *params.KimiQuotaTotalTokens
 	}
 
 	// 更新密钥失效配置

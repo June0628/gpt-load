@@ -8,7 +8,10 @@ on:
       - "*"
 jobs:
   release:
-    runs-on: macos-latest
+    # 前端用 Node 构建、后端用 Go 交叉编译（CGO_ENABLED=0），不依赖 macOS 工具链，
+    # 因此放在 Ubuntu 上执行，避开 macOS arm64 托管 Runner 排队受限的问题
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

@@ -128,6 +128,7 @@ export default {
     channelTypeChanged: "Channel type changed, sub groups configuration has been cleared",
     duplicateSubGroup: "Cannot select the same sub group twice",
     weightZeroTip: "Weight 0 means temporarily disabled",
+    enabled: "Enabled",
     disabled: "Disabled",
     groupNamePlaceholder: "e.g., openai-pool",
     displayNamePlaceholder: "e.g., OpenAI Aggregate Pool",
@@ -463,7 +464,7 @@ export default {
     balanceHistoryTitle: "Balance History - {key}",
     balanceHistoryQueriedAt: "Query Time",
     balanceHistoryEmpty: "No balance history records",
-    // Subscription remains query related (MiniMax)
+    // Subscription remains query related (MiniMax / Kimi)
     remainsInfo: "Remains Summary",
     averageRemains: "Avg 5h Remains",
     averageUsed: "Avg 5h Used",
@@ -471,18 +472,38 @@ export default {
     intervalUsed: "5h Used",
     weeklyRemains: "Weekly Remains",
     weeklyUsed: "Weekly Used",
+    monthlyRemains: "Monthly Remains",
+    monthlyUsed: "Monthly Used",
+    averageRemainsMonthly: "Avg Monthly Remains",
+    averageUsedMonthly: "Avg Monthly Used",
     noRemainsInfo: "No remains information",
     remainsQueryConfig: "Remains Query Configuration",
     remainsQueryConfigTooltip:
-      "Configure whether to periodically query the remaining quota of MiniMax subscription keys (only available for groups with the api.minimaxi.com upstream)",
+      "Configure whether to periodically query the remaining quota of subscription keys (MiniMax: 5h/weekly window quota; Kimi personal plan: 5h window/monthly allowance; Kimi enterprise: monthly token quota). Only available for groups with an api.minimaxi.com, api.kimi.com, api.kimi.ai or api.moonshot.cn upstream",
     remainsQueryEnabled: "Enable Remains Query",
     remainsQueryEnabledTooltip:
-      "When enabled, the system will periodically call the MiniMax remains API to query the remaining quota of each key in the current interval",
+      "When enabled, the system will periodically call the platform remains/usage API to query the remaining quota of each key in the current interval",
     remainsQueryEnabledDescription:
-      "When enabled, the system will automatically query subscription remains (used/remaining percent of the current interval) when validating keys",
+      "When enabled, the system will automatically query subscription remains when validating keys (MiniMax: 5h/weekly window; Kimi personal plan: 5h window/monthly allowance; Kimi enterprise: monthly token usage)",
+    balanceQueryBlockedByRemains:
+      "Remains query is enabled. Balance query and remains query cannot be enabled at the same time; disable remains query first to query balance",
+    remainsQueryBlockedByBalance:
+      "Balance query is enabled. Remains query and balance query cannot be enabled at the same time; disable balance query first to query remains",
     queryRemains: "Query Remains Now",
     remainsQueryStarted: "Remains query started, please refresh to see results",
     remainsHistoryTitle: "Remains History - {key}",
+    // Kimi remains query specific configuration
+    kimiAdminKey: "Kimi Key",
+    kimiAdminKeyTooltip:
+      "Enterprise (api.moonshot.cn): use an sk-admin-* key created in 'Console -> Organization Management -> Admin API Keys' (enterprise certification + billing:read scope required). Personal (api.kimi.com / api.kimi.ai): use an sk-kimi-* key",
+    kimiAdminKeyConfigured: "Configured: {key}, leave empty to keep",
+    kimiAdminKeyDescription:
+      "Stored encrypted, only used for usage queries, plaintext is never exposed",
+    kimiQuota: "Monthly Quota (tokens)",
+    kimiQuotaTooltip:
+      "Organization monthly token quota. Remains = quota - tokens used this month (input + output)",
+    kimiQuotaDescription:
+      "Usage is counted per calendar month (CST). Remains shows 0% when the quota is exceeded",
     // Key expiration config
     keyExpirationConfig: "Key Expiration Config",
     keyExpirationConfigTooltip:
